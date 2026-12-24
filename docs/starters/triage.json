@@ -1,0 +1,73 @@
+{
+  "name": "Gradient • Test triage",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "533afcf2-76c7-4aeb-bf41-a891988f02f1",
+      "name": "Start locally",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "533afcf2-76c7-4aeb-bf41-a891988f02f2",
+      "name": "Run regression cases",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Deliberate regression on empty input.\nfunction mean(xs) { return xs.reduce((a,b) => a+b, 0) / xs.length }\nconst cases = [\n  ['pair', [3, 7], 5],\n  ['empty', [], 0],\n  ['empty', [], 0],\n  ['zero', [0], 0]\n]\nreturn cases.map(([id, xs, expected]) => {\n  const value = mean(xs)\n  const actual = Number.isFinite(value) ? value : 'non-finite'\n  return { json: { run: 'demo-1', id, expected, actual, pass: actual === expected } }\n})"
+      }
+    },
+    {
+      "id": "533afcf2-76c7-4aeb-bf41-a891988f02f3",
+      "name": "Draft failure report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows = $input.all().map(item => item.json)\nif (!rows.length) throw Error('Missing results')\nconst issues = new Map()\nlet failed = 0\nfor (const row of rows) {\n  const {run, id, pass, actual, expected} = row\n  if (!run || !id || typeof pass !== 'boolean' || actual === undefined ||\n      expected === undefined || pass !== (actual === expected)) throw Error('Invalid case')\n  if (pass) continue\n  failed++\n  const key = JSON.stringify([run,id,expected,actual])\n  issues.set(key, {run, id, expected, actual})\n}\nreturn [{json: {total: rows.length, failed, unique: issues.size,\n  status: failed ? 'needs review' : 'green', drafts: [...issues.values()]}}]"
+      }
+    }
+  ],
+  "connections": {
+    "Start locally": {
+      "main": [
+        [
+          {
+            "node": "Run regression cases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run regression cases": {
+      "main": [
+        [
+          {
+            "node": "Draft failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}

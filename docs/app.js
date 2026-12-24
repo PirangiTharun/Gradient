@@ -27,23 +27,31 @@ const dark=()=>document.documentElement.classList.contains('dark')
 const read=(key,def)=>{try{return JSON.parse(localStorage.getItem('gradient-'+key))??def}catch{return def}}
 const write=(key,x)=>{try{localStorage.setItem('gradient-'+key,JSON.stringify(x))}catch{notice('Browser storage unavailable. Progress lasts until you leave.')}}
 const done=new Set(read('done',[])), saved=new Set(read('saved',[])), notes=read('notes',{}),answers=read('answers',{})
+const checks=read('steps',{})
+registerTracks(modules)
 const topics=[]
 modules.forEach(m=>{
   m.lessons.forEach((a,i)=>{
-    a.id=`lesson/${m.n}/${i+1}`;a.m=m.n;a.n=i+1
+    a.id??=`lesson/${m.n}/${i+1}`;a.m=m.n;a.n=i+1
     const lines=a.code?.split('\n').length||0
     a.time=Math.ceil(JSON.stringify(a).split(/\s+/).length/155 + lines/3 + 2) + (a.m===12&&i>=4?45:0)
+    if(a.guide)a.time=Math.ceil(JSON.stringify(a).split(/\s+/).length/120)+a.examples.length*4+10
     topics.push(a)
   })
+  if(m.build)topics.push(m.build)
   if(m.lab){
     Object.assign(m.lab,{id:'lab/'+m.n,lab:true,m:m.n,time:10})
     topics.push(m.lab)
   }
 })
-const lessons=topics.filter(t=>!t.lab)
+const lessons=topics.filter(t=>!t.lab&&!t.build)
 const find=id=>topics.find(t=>t.id===id)
 let last=read('last','')
-let opened=new Set([find(last)?.m||1])
+let track=Object.hasOwn(tracks,read('track',''))?read('track',''):find(last)?currentTrack(find(last)):'learn'
+let opened=new Set(Object.values(tracks).map(t=>t.start))
+if(find(last))opened.add(find(last).m)
+const historyByTrack=read('last-per-track',{})
+if(find(last))historyByTrack[currentTrack(find(last))]=last
 let view='',timer,resourceFilter=0
 const main=$('#main'), search=$('#search')
 function notice(s){
@@ -51,12 +59,12 @@ function notice(s){
   timer=setTimeout(()=>$('#toast').classList.remove('show'),2450)
 }
 function nav(){
-  const links=[['home','Curriculum'],['labs','Labs'],['resources','Resources']]
-  const active=view.startsWith('lab')?'labs':view.startsWith('lesson')?'home':view
+  const links=[['home','Curriculum'],['labs','Labs'],['projects','Projects'],['resources','Resources']]
+  const active=view.startsWith('lab')?'labs':view.startsWith('project')?'projects':find(view)?'home':view
   $('#header').innerHTML=`<div class="wrap bar">${brand}
     <nav id="navigation" aria-label="Main">${links.map(([id,title])=>`<a href="#${id}" ${active===id?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
     <div class="tools">
-      <button class="search-btn" data-act="search" aria-label="Search lessons">${icon('search',17)}<span>Search lessons...</span><kbd>${navigator.platform.includes('Mac')?'⌘':'Ctrl'} K</kbd></button>
+      <button class="search-btn" data-act="search" aria-label="Search courses">${icon('search',17)}<span>Search courses...</span><kbd>${navigator.platform.includes('Mac')?'⌘':'Ctrl'} K</kbd></button>
       <a class="square ${view==='saved'?'selected':''}" href="#saved" title="Bookmarks" aria-label="Bookmarks">${icon('bookmark',20)}</a>
       ${btn('theme',dark()?'sun':'moon','Switch to '+(dark()?'light':'dark')+' mode')}
       ${btn('menu','menu','Toggle navigation',22)}
@@ -69,9 +77,9 @@ function bookmark(a){
 function item(a,short=false){
  const completed=done.has(a.id)
  return `<div class="item ${a.lab?'lab-row':''} ${completed?'finished':''}"><a href="#${a.id}">
-   <span class="status">${completed?icon('circle-check',20):a.lab?icon('flask-conical',19):'<i></i>'}</span>
-   ${a.lab?'<span class="lab-label">Lab</span>':`<span class="number">${a.m}.${a.n}</span>`}
-   <span class="row-title">${esc(a.title)}</span>
+   <span class="status">${completed?icon('circle-check',20):a.lab||a.build?icon(topicIcon(a),19):'<i></i>'}</span>
+   ${a.lab||a.build?`<span class="lab-label">${kind(a)}</span>`:`<span class="number">${a.m}.${a.n}</span>`}
+   <span class="row-title">${esc(a.title)}${a.guide&&!short?`<small>${esc(a.subtitle)}</small>`:''}</span>
    ${short?'':`<span class="time">${a.time} min</span>`}
    </a>${short?'':bookmark(a)}</div>`
 }
@@ -82,48 +90,45 @@ function mod(m){
   const num=m.lessons.filter(a=>done.has(a.id)).length
   return `<section class="panel mod" id="module-${m.n}">
     <h3><button data-mod="${m.n}" aria-expanded="${isOpen}" aria-controls="list-${m.n}">${moduleIcon(m)}${moduleName(m)}
-      <span class="submeta">${num?num+' / ':''}6 lessons<span>•</span>1 lab</span>${icon('chevron-down',19)}</button></h3>
-    <div class="rows" id="list-${m.n}" ${isOpen?'':'hidden'}>${m.lessons.map(a=>item(a)).join('')}${m.lab?item(m.lab):''}</div></section>`
+      <span class="submeta">${num?num+' / ':''}${m.lessons.length} ${m.track==='learn'?'lessons':'guides'}${m.lab?'<span>•</span>1 lab':m.build?'<span>•</span>1 project':''}</span>${icon('chevron-down',19)}</button></h3>
+    <div class="rows" id="list-${m.n}" ${isOpen?'':'hidden'}>${m.lessons.map(a=>item(a)).join('')}${m.lab?item(m.lab):m.build?item(m.build):''}</div></section>`
 }
 function progress(){
-  const l=lessons.filter(a=>done.has(a.id)).length,b=topics.filter(a=>a.lab&&done.has(a.id)).length
-  let pct=Math.round((l+b)/84*100)
-  return `<section class="panel progress"><h3>Your progress</h3><div class="meter">
+  const all=trackTopics(),units=all.filter(a=>!a.lab&&!a.build),practicals=all.filter(a=>a.lab||a.build)
+  const count=list=>list.filter(a=>done.has(a.id)).length
+  const pct=Math.round(count(all)/all.length*100)
+  return `<section class="panel progress"><h3>${tracks[track].name} progress</h3><div class="meter">
     <div class="ring" style="--pct:${pct}%"><b>${pct}%</b></div>
-    <div class="stats"><span>${icon('book-open',17)}<b>${l} / 72</b> lessons</span><span>${icon('flask-conical',17)}<b>${b} / 12</b> labs</span></div>
+    <div class="stats"><span>${icon('book-open',17)}<b>${count(units)} / ${units.length}</b> ${track==='learn'?'lessons':'guides'}</span>
+    <span>${icon(track==='learn'?'flask-conical':'square-code',17)}<b>${count(practicals)} / ${practicals.length}</b> ${track==='learn'?'labs':'projects'}</span></div>
   </div></section>`
 }
 function nextTopic(){
-  const a=find(last)
-  if(a&&!done.has(a.id))return a
-  return topics.slice(topics.indexOf(a)+1).find(t=>!done.has(t.id))||topics.find(t=>!done.has(t.id))||topics[0]
+  const list=trackTopics(),a=find(historyByTrack[track])
+  if(a&&list.includes(a)&&!done.has(a.id))return a
+  return list.slice(list.indexOf(a)+1).find(t=>!done.has(t.id))||list.find(t=>!done.has(t.id))||list[0]
 }
 function home(){
-  const a=nextTopic()
+  const a=nextTopic(),t=tracks[track],list=trackTopics(),core=track==='learn'
+  const status=list.every(x=>done.has(x.id))?'Review track':historyByTrack[track]||list.some(x=>done.has(x.id))?'Continue learning':'Start learning'
   return `<section class="hero">
     <canvas id="terrain" aria-hidden="true"></canvas>
     <div class="hero-inner">
-      ${heading('chart-no-axes-column-increasing','Beginner to expert')}
-      <h1>AI for Engineers</h1>
-      <p>Learn AI from first principles to production with hands-on lessons, interactive labs, and research papers.</p>
-      <div class="facts"><span>${label('layers','12 modules',17)}</span><span>${label('book-open','72 lessons',17)}</span><span>${label('flask-conical','12 labs',17)}</span></div>
-      <a class="primary start" href="#${a.id}">${label('play',done.size===84?'Review course':last||done.size?'Continue learning':'Start learning',17)}</a>
+      ${heading('chart-no-axes-column-increasing',t.level)}
+      <h1>${t.title}</h1>
+      <p>${t.lead}</p>
+      <div class="facts"><span>${label('layers',trackModules().length+' modules',17)}</span><span>${label('book-open',list.filter(x=>!x.lab&&!x.build).length+(core?' lessons':' guides'),17)}</span><span>${label(core?'flask-conical':'square-code',list.filter(x=>x.lab||x.build).length+(core?' labs':' projects'),17)}</span></div>
+      <a class="primary start" href="#${a.id}">${label('play',status,17)}</a>
     </div>
   </section>
+  ${trackSwitch()}
   <div class="dashboard"><section class="syllabus">
     <div class="section-head"><h2>Curriculum</h2><button data-act="expand">${expandText()}</button></div>
-    ${modules.map(mod).join('')}
-  </section><aside class="sidebar">${progress()}
-    <section class="panel featured">
-      <div class="feature-head">${heading('flask-conical','Featured lab')}</div>
-      <a href="#lab/5" class="visual" aria-label="Open neural network lab">${neuralArt()}</a>
-      <div class="feature-text"><h3>Neural network playground</h3><p>Change the layers and see how a network learns a decision boundary.</p>
-      <a class="secondary" href="#lab/5">${label('flask-conical','Open lab',17)}</a></div>
-    </section>
-  </aside></div>`
+    ${trackModules().map(mod).join('')}
+  </section><aside class="sidebar">${progress()}${featured()}</aside></div>`
 }
 function expandText(){
- const all=opened.size===12
+ const all=trackModules().every(m=>opened.has(m.n))
  return label(all?'chevrons-down-up':'chevrons-up-down',all?'Collapse all':'Expand all',16)
 }
 function toggleModule(n,b){
@@ -134,19 +139,19 @@ function toggleModule(n,b){
  $('[data-act="expand"]').innerHTML=expandText()
 }
 function crumb(a){
- return `<div class="crumb"><a href="#${a.lab?'labs':'home'}">${a.lab?'Labs':'Curriculum'}</a>${icon('chevron-right',15)}<a href="#module-${a.m}">${modules[a.m-1].name}</a>${bookmark(a)}</div>`
+ return `<div class="crumb"><a href="#${a.lab?'labs':a.build?'projects':track}">${a.lab?'Labs':a.build?'Projects':tracks[track].name}</a>${icon('chevron-right',15)}<a href="#module-${a.m}">${modules[a.m-1].name}</a>${bookmark(a)}</div>`
 }
 function side(a){
  const m=modules[a.m-1]
  return `<aside class="study-side"><div class="panel outline"><div class="outline-head">${moduleIcon(m)}${moduleName(m)}</div>
- ${topics.filter(t=>t.m===a.m).map(t=>`<a href="#${t.id}" class="${t===a?'selected':''}">${done.has(t.id)?icon('circle-check',16):t.lab?icon('flask-conical',16):`<span>${t.m}.${t.n}</span>`}${esc(t.title)}</a>`).join('')}</div>
+ ${topics.filter(t=>t.m===a.m).map(t=>`<a href="#${t.id}" class="${t===a?'selected':''}">${done.has(t.id)?icon('circle-check',16):t.lab||t.build?icon(topicIcon(t),16):`<span>${t.m}.${t.n}</span>`}${esc(t.title)}</a>`).join('')}</div>
  <div class="panel notes"><h3>${label('notebook-text','My notes')}</h3><textarea aria-label="Personal notes for this topic" placeholder="Write a note…" rows="4">${esc(notes[a.id]||'')}</textarea><small>Saved in this browser</small></div></aside>`
 }
 function complete(a){
- const i=topics.indexOf(a),b=topics[i+1]
+ const list=trackTopics(),i=list.indexOf(a),b=list[i+1]
  return `<div class="complete-bar">
   <button class="secondary" data-act="finish" aria-pressed="${done.has(a.id)}">${label(done.has(a.id)?'circle-check':'circle',done.has(a.id)?'Completed':'Mark complete')}</button>
-  <a class="primary" data-next="${a.id}" href="#${b?.id||'home'}">${b?done.has(a.id)?'Next '+(b.lab?'lab':'lesson'):'Complete & continue':'Finish course'}</a>
+  <a class="primary" data-next="${a.id}" href="#${b?.id||track}">${b?done.has(a.id)?'Next '+kind(b).toLowerCase():'Complete & continue':'Finish track'}</a>
  </div>${b?`<p class="up-next">Up next · ${esc(b.title)}</p>`:''}`
 }
 const ref=([title,url,author])=>`<a class="reference" href="${esc(url)}" rel="noopener noreferrer" target="_blank">${icon('book-open',19)}<span><strong>${esc(title)}</strong><small>${esc(author)}</small></span>${icon('external-link',16)}</a>`
@@ -183,8 +188,8 @@ function labListing(){
 function bookmarks(){
  const items=[...saved].reverse().map(find).filter(Boolean)
  const withNotes=topics.filter(t=>notes[t.id]?.trim())
- return pageTitle('Bookmarks','Your saved lessons, labs, and personal notes are stored in this browser.')+
- (items.length?`<div class="panel rows">${items.map(a=>item(a)).join('')}</div>`:`<div class="panel empty">${icon('bookmark',31)}<h2>No bookmarks yet</h2><p>Use the bookmark icon beside a lesson or lab to save it here.</p><a class="primary" href="#home">Browse curriculum</a></div>`)+
+ return pageTitle('Bookmarks','Saved topics and personal notes from all three tracks stay in this browser.')+
+ (items.length?`<div class="panel rows">${items.map(a=>item(a)).join('')}</div>`:`<div class="panel empty">${icon('bookmark',31)}<h2>No bookmarks yet</h2><p>Use the bookmark icon beside any lesson, guide, lab or project to save it here.</p><a class="primary" href="#home">Browse curriculum</a></div>`)+
  (withNotes.length?`<h2 class="notes-title">My notes</h2>${withNotes.map(a=>`<a href="#${a.id}" class="panel note-card"><h3>${esc(a.title)}</h3><p>${esc(notes[a.id])}</p></a>`).join('')}`:'')
 }
 const courses=[
@@ -198,18 +203,22 @@ const courses=[
  ['Full Stack Deep Learning','https://fullstackdeeplearning.com/course/2022/','The Full Stack · Production systems']
 ]
 function resourceBody(){
- if(!resourceFilter)return `<h2>Course guides</h2><p>These courses and open books informed the curriculum. Select a module to explore its papers, chapters, and technical references.</p>${courses.map(ref).join('')}<h3>Run the examples</h3><p>Each module includes a downloadable Python notebook. Open it in Jupyter, run the cells in order, and edit the practice cells to try your own solution. Only the final neural network lesson needs PyTorch.</p>${ref(['Working with notebooks','https://jupyter-notebook.readthedocs.io/en/stable/notebook.html','Project Jupyter · Getting started'])}`
+ if(resourceFilter>12){
+   const m=modules[resourceFilter-1]
+   return `<h2>${esc(m.name)}</h2><p>${tracks[m.track].name} · Official documentation by guide</p>`+m.lessons.map(a=>`<h3><a href="#${a.id}">${a.m}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
+ }
+ if(!resourceFilter)return `<h2>Course guides</h2><p>These courses and open books informed the curriculum. Explore the original papers in Learn AI or select a module from Use AI and Build AI for tool documentation.</p>${courses.map(ref).join('')}<h3>Run the examples</h3><p>Each Learn AI module includes a downloadable Python notebook. Open it in Jupyter, run the cells in order, and edit the practice cells to try your own solution. Only the final neural network lesson needs PyTorch.</p>${ref(['Working with notebooks','https://jupyter-notebook.readthedocs.io/en/stable/notebook.html','Project Jupyter · Getting started'])}`
  return `<h2>${modules[resourceFilter-1].name}</h2><p>Open the module notebook in Jupyter to run the six Python examples and work through the exercises.${resourceFilter===5?' Lesson 5.6 requires PyTorch.':''}</p>${notebook(resourceFilter)}`+modules[resourceFilter-1].lessons.map(a=>`<h3><a href="#${a.id}">${a.m}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
 }
 function resources(){
  const titles=['Course guides',...modules.map(m=>m.name)]
  return pageTitle('Resources','Explore the reading behind each lesson, from introductory textbooks to original research.')+
- `<div class="resources"><div class="panel filters">${titles.map((title,i)=>`<button data-filter="${i}" aria-pressed="${resourceFilter===i}">${title}</button>`).join('')}</div>
+ `<div class="resources"><div class="panel filters">${titles.map((title,i)=>`${[1,13,18].includes(i)?`<b>${tracks[modules[i-1].track].name}</b>`:''}<button data-filter="${i}" aria-pressed="${resourceFilter===i}">${title}</button>`).join('')}</div>
  <span class="selectbox mobile-filter"><select aria-label="Choose a module" id="mobile-select">${titles.map((title,i)=>`<option value="${i}" ${resourceFilter===i?'selected':''}>${title}</option>`).join('')}</select>${icon('chevron-down',18)}</span>
  <section id="references">${resourceBody()}</section></div>`
 }
 function openSearch(){
- search.innerHTML=`<div class="search-head">${icon('search',21)}<input placeholder="Search lessons, topics, and labs" aria-label="Search lessons, topics, and labs" type="search">${btn('close','x','Close search')}</div><div id="results"></div>`
+ search.innerHTML=`<div class="search-head">${icon('search',21)}<input placeholder="Search tools, lessons, and projects" aria-label="Search tools, lessons, and projects" type="search">${btn('close','x','Close search')}</div><div id="results"></div>`
  search.showModal()
  const input=$('#search input')
  input.focus();input.oninput=()=>results(input.value.trim());results('')
@@ -217,36 +226,40 @@ function openSearch(){
 function results(q){
  const words=q.toLowerCase().split(/\s+/)
  const score=a=>{
-  const name=a.title.toLowerCase(),description=(a.desc||a.intro).toLowerCase()
+  const name=a.title.toLowerCase(),description=(a.subtitle||a.desc||a.intro).toLowerCase()
   const index=(JSON.stringify(a)+' '+modules[a.m-1].name).toLowerCase()
   if(!words.every(w=>index.includes(w)))return 0
-  return words.reduce((r,w)=>r+(name.includes(w)?10:description.includes(w)?3:1),0)
+  return (a.slug===q.toLowerCase()?120:name.startsWith(q.toLowerCase())?80:0)+words.reduce((r,w)=>r+(name.includes(w)?10:description.includes(w)?3:1),0)
  }
- const list=q?topics.map(t=>[t,score(t)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(x=>x[0]):[topics[0],find('lab/5'),find('lesson/7/4'),find('lesson/9/4'),find('lesson/11/4')].filter(Boolean)
+ const list=q?topics.map(t=>[t,score(t)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(x=>x[0]):[topics[0],find('guide/mcp'),find('guide/n8n'),find('project/rag'),find('lab/5')].filter(Boolean)
  const count=list.length+(list.length===1?' result':' results')
- $('#results').innerHTML=`<small>${q?count:'Suggested topics'}</small>${list.map(a=>`<a href="#${a.id}">${icon(a.lab?'flask-conical':'book-open')}<span>${esc(a.title)}<small>${a.lab?'Lab':'Lesson '+a.m+'.'+a.n} · ${modules[a.m-1].name}</small></span></a>`).join('')||'<p>Try a related concept or a shorter phrase.</p>'}`
+ $('#results').innerHTML=`<small>${q?count:'Suggested topics'}</small>${list.map(a=>`<a href="#${a.id}">${icon(topicIcon(a))}<span>${esc(a.title)}<small>${tracks[currentTrack(a)].name+' · '+kind(a)} · ${modules[a.m-1].name}</small></span></a>`).join('')||'<p>Try a related concept or a shorter phrase.</p>'}`
 }
 function render(){
  const hash=location.hash.slice(1),a=find(hash)
  if(hash==='main'&&main.childElementCount){main.focus();return}
  let anchor=hash.startsWith('module-')?Number(hash.slice(7)):0
- if(!Number.isInteger(anchor)||anchor<1||anchor>12)anchor=0
+ if(!Number.isInteger(anchor)||anchor<1||anchor>modules.length)anchor=0
  if(anchor)opened.add(anchor)
- view=a?hash:['labs','saved','resources'].includes(hash)?hash:'home'
- if(a){opened.add(a.m);last=a.id;write('last',last)}
+ if(a)track=currentTrack(a)
+ else if(anchor)track=modules[anchor-1].track
+ else if(Object.hasOwn(tracks,hash))track=hash
+ write('track',track)
+ view=a?hash:['labs','projects','saved','resources'].includes(hash)?hash:'home'
+ if(a){opened.add(a.m);last=a.id;write('last',last);historyByTrack[track]=a.id;write('last-per-track',historyByTrack)}
  nav()
- main.innerHTML=a?a.lab?labPage(a):lesson(a):view==='labs'?labListing():view==='resources'?resources():view==='saved'?bookmarks():home()
+ main.innerHTML=a?a.lab?labPage(a):a.guide?guidePage(a):a.build?projectPage(a):lesson(a):view==='projects'?projectListing():view==='labs'?labListing():view==='resources'?resources():view==='saved'?bookmarks():home()
  document.title=(main.querySelector('h1')?.textContent||'AI for Engineers')+' · Gradient'
  if(view==='home')landscape()
  if(a?.lab)initLab(a)
  main.focus({preventScroll:true});window.scrollTo(0,0)
- if(anchor>=1&&anchor<=12)$('#module-'+anchor)?.scrollIntoView()
+ if(anchor>=1&&anchor<=modules.length)$('#module-'+anchor)?.scrollIntoView()
 }
 function setDone(id,b){
  b?done.add(id):done.delete(id);write('done',[...done])
 }
 async function copyCode(b){
- const s=find(view)?.code
+ const s=b.closest('.code').querySelector('pre code').textContent
  try{await navigator.clipboard.writeText(s)}
  catch{
  const tmp=document.createElement('textarea');tmp.value=s;document.body.append(tmp);tmp.select()
@@ -283,7 +296,7 @@ document.addEventListener('click',e=>{
    document.documentElement.classList.toggle('dark')
    try{localStorage.setItem('gradient-theme',dark()?'dark':'light')}catch{}
    nav();landscape();break
- case 'expand':{let expand=opened.size!==12;modules.forEach(m=>toggleModule(m.n,expand));break}
+ case 'expand':{let expand=trackModules().some(m=>!opened.has(m.n));trackModules().forEach(m=>toggleModule(m.n,expand));break}
  case 'menu':$('#navigation').classList.toggle('open');break
  case 'search':openSearch();break
  case 'close':search.close();break

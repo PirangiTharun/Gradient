@@ -1,0 +1,8 @@
+/gradient/
+/Gradient-AI-for-Engineers.zip
+/gradient-release.tar
+__pycache__/
+.venv/
+node_modules/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,312 @@
+const modules = [
+  ['Foundations of AI','layers-3'],
+  ['Mathematics for AI','sigma'],
+  ['Data & evaluation','database'],
+  ['Classical machine learning','workflow'],
+  ['Neural networks','brain-circuit'],
+  ['Computer vision','scan-eye'],
+  ['Language & transformers','messages-square'],
+  ['Generative AI','wand-sparkles'],
+  ['LLM applications & alignment','bot'],
+  ['Reinforcement learning','gamepad-2'],
+  ['AI systems & MLOps','boxes'],
+  ['Research & capstone projects','telescope']
+].map(([name,icon],i)=>({n:i+1,name,icon,lessons:course[i+1]||[],lab:window.labs?.[i]}))
+const $=s=>document.querySelector(s)
+const $$=s=>[...document.querySelectorAll(s)]
+const icon=(id,size=18)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${icons[id]||''}</svg>`
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const pad=n=>('0'+n).slice(-2)
+const inline=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>')
+const paragraphs=arr=>arr.map(s=>s.startsWith('=')?`<div class="equation">${inline(s.slice(1))}</div>`:`<p>${inline(s)}</p>`).join('')
+const label=(name,txt,size)=>`${icon(name,size)}<span>${txt}</span>`
+const heading=(name,txt)=>`<span class="eyebrow">${label(name,txt,16)}</span>`
+const brand=`<a class="brand" href="#home"><img src="mark.svg" width="36" height="36" alt="">Gradient</a>`
+const btn=(id,name,txt,size=20)=>`<button class="square" data-act="${id}" title="${txt}" aria-label="${txt}">${icon(name,size)}</button>`
+const dark=()=>document.documentElement.classList.contains('dark')
+const read=(key,def)=>{try{return JSON.parse(localStorage.getItem('gradient-'+key))??def}catch{return def}}
+const write=(key,x)=>{try{localStorage.setItem('gradient-'+key,JSON.stringify(x))}catch{notice('Browser storage unavailable. Progress lasts until you leave.')}}
+const done=new Set(read('done',[])), saved=new Set(read('saved',[])), notes=read('notes',{}),answers=read('answers',{})
+const topics=[]
+modules.forEach(m=>{
+  m.lessons.forEach((a,i)=>{
+    a.id=`lesson/${m.n}/${i+1}`;a.m=m.n;a.n=i+1
+    const lines=a.code?.split('\n').length||0
+    a.time=Math.ceil(JSON.stringify(a).split(/\s+/).length/155 + lines/3 + 2) + (a.m===12&&i>=4?45:0)
+    topics.push(a)
+  })
+  if(m.lab){
+    Object.assign(m.lab,{id:'lab/'+m.n,lab:true,m:m.n,time:10})
+    topics.push(m.lab)
+  }
+})
+const lessons=topics.filter(t=>!t.lab)
+const find=id=>topics.find(t=>t.id===id)
+let last=read('last','')
+let opened=new Set([find(last)?.m||1])
+let view='',timer,resourceFilter=0
+const main=$('#main'), search=$('#search')
+function notice(s){
+  clearTimeout(timer);$('#toast').textContent=s;$('#toast').classList.add('show')
+  timer=setTimeout(()=>$('#toast').classList.remove('show'),2450)
+}
+function nav(){
+  const links=[['home','Curriculum'],['labs','Labs'],['resources','Resources']]
+  const active=view.startsWith('lab')?'labs':view.startsWith('lesson')?'home':view
+  $('#header').innerHTML=`<div class="wrap bar">${brand}
+    <nav id="navigation" aria-label="Main">${links.map(([id,title])=>`<a href="#${id}" ${active===id?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
+    <div class="tools">
+      <button class="search-btn" data-act="search" aria-label="Search lessons">${icon('search',17)}<span>Search lessons...</span><kbd>${navigator.platform.includes('Mac')?'⌘':'Ctrl'} K</kbd></button>
+      <a class="square ${view==='saved'?'selected':''}" href="#saved" title="Bookmarks" aria-label="Bookmarks">${icon('bookmark',20)}</a>
+      ${btn('theme',dark()?'sun':'moon','Switch to '+(dark()?'light':'dark')+' mode')}
+      ${btn('menu','menu','Toggle navigation',22)}
+    </div></div>`
+  $('#footer').innerHTML=`${brand}<span>AI for Engineers</span><a href="#resources">Course sources</a><a href="#saved">Bookmarks</a>`
+}
+function bookmark(a){
+  return `<button class="square save" data-save="${a.id}" aria-label="${saved.has(a.id)?'Remove bookmark for':'Bookmark'} ${esc(a.title)}" title="${saved.has(a.id)?'Remove bookmark':'Bookmark'}" aria-pressed="${saved.has(a.id)}">${icon('bookmark',17)}</button>`
+}
+function item(a,short=false){
+ const completed=done.has(a.id)
+ return `<div class="item ${a.lab?'lab-row':''} ${completed?'finished':''}"><a href="#${a.id}">
+   <span class="status">${completed?icon('circle-check',20):a.lab?icon('flask-conical',19):'<i></i>'}</span>
+   ${a.lab?'<span class="lab-label">Lab</span>':`<span class="number">${a.m}.${a.n}</span>`}
+   <span class="row-title">${esc(a.title)}</span>
+   ${short?'':`<span class="time">${a.time} min</span>`}
+   </a>${short?'':bookmark(a)}</div>`
+}
+const moduleIcon=m=>`<span class="module-icon tone${(m.n-1)%6}">${icon(m.icon,24)}</span>`
+const moduleName=m=>`<span><span class="overline">Module ${pad(m.n)}</span><strong>${m.name}</strong></span>`
+function mod(m){
+  const isOpen=opened.has(m.n)
+  const num=m.lessons.filter(a=>done.has(a.id)).length
+  return `<section class="panel mod" id="module-${m.n}">
+    <h3><button data-mod="${m.n}" aria-expanded="${isOpen}" aria-controls="list-${m.n}">${moduleIcon(m)}${moduleName(m)}
+      <span class="submeta">${num?num+' / ':''}6 lessons<span>•</span>1 lab</span>${icon('chevron-down',19)}</button></h3>
+    <div class="rows" id="list-${m.n}" ${isOpen?'':'hidden'}>${m.lessons.map(a=>item(a)).join('')}${m.lab?item(m.lab):''}</div></section>`
+}
+function progress(){
+  const l=lessons.filter(a=>done.has(a.id)).length,b=topics.filter(a=>a.lab&&done.has(a.id)).length
+  let pct=Math.round((l+b)/84*100)
+  return `<section class="panel progress"><h3>Your progress</h3><div class="meter">
+    <div class="ring" style="--pct:${pct}%"><b>${pct}%</b></div>
+    <div class="stats"><span>${icon('book-open',17)}<b>${l} / 72</b> lessons</span><span>${icon('flask-conical',17)}<b>${b} / 12</b> labs</span></div>
+  </div></section>`
+}
+function nextTopic(){
+  const a=find(last)
+  if(a&&!done.has(a.id))return a
+  return topics.slice(topics.indexOf(a)+1).find(t=>!done.has(t.id))||topics.find(t=>!done.has(t.id))||topics[0]
+}
+function home(){
+  const a=nextTopic()
+  return `<section class="hero">
+    <canvas id="terrain" aria-hidden="true"></canvas>
+    <div class="hero-inner">
+      ${heading('chart-no-axes-column-increasing','Beginner to expert')}
+      <h1>AI for Engineers</h1>
+      <p>Learn AI from first principles to production with hands-on lessons, interactive labs, and research papers.</p>
+      <div class="facts"><span>${label('layers','12 modules',17)}</span><span>${label('book-open','72 lessons',17)}</span><span>${label('flask-conical','12 labs',17)}</span></div>
+      <a class="primary start" href="#${a.id}">${label('play',done.size===84?'Review course':last||done.size?'Continue learning':'Start learning',17)}</a>
+    </div>
+  </section>
+  <div class="dashboard"><section class="syllabus">
+    <div class="section-head"><h2>Curriculum</h2><button data-act="expand">${expandText()}</button></div>
+    ${modules.map(mod).join('')}
+  </section><aside class="sidebar">${progress()}
+    <section class="panel featured">
+      <div class="feature-head">${heading('flask-conical','Featured lab')}</div>
+      <a href="#lab/5" class="visual" aria-label="Open neural network lab">${neuralArt()}</a>
+      <div class="feature-text"><h3>Neural network playground</h3><p>Change the layers and see how a network learns a decision boundary.</p>
+      <a class="secondary" href="#lab/5">${label('flask-conical','Open lab',17)}</a></div>
+    </section>
+  </aside></div>`
+}
+function expandText(){
+ const all=opened.size===12
+ return label(all?'chevrons-down-up':'chevrons-up-down',all?'Collapse all':'Expand all',16)
+}
+function toggleModule(n,b){
+ const button=$('[data-mod="'+n+'"]')
+ if(b)opened.add(n);else opened.delete(n)
+ button.setAttribute('aria-expanded',b)
+ $('#list-'+n).hidden=!b
+ $('[data-act="expand"]').innerHTML=expandText()
+}
+function crumb(a){
+ return `<div class="crumb"><a href="#${a.lab?'labs':'home'}">${a.lab?'Labs':'Curriculum'}</a>${icon('chevron-right',15)}<a href="#module-${a.m}">${modules[a.m-1].name}</a>${bookmark(a)}</div>`
+}
+function side(a){
+ const m=modules[a.m-1]
+ return `<aside class="study-side"><div class="panel outline"><div class="outline-head">${moduleIcon(m)}${moduleName(m)}</div>
+ ${topics.filter(t=>t.m===a.m).map(t=>`<a href="#${t.id}" class="${t===a?'selected':''}">${done.has(t.id)?icon('circle-check',16):t.lab?icon('flask-conical',16):`<span>${t.m}.${t.n}</span>`}${esc(t.title)}</a>`).join('')}</div>
+ <div class="panel notes"><h3>${label('notebook-text','My notes')}</h3><textarea aria-label="Personal notes for this topic" placeholder="Write a note…" rows="4">${esc(notes[a.id]||'')}</textarea><small>Saved in this browser</small></div></aside>`
+}
+function complete(a){
+ const i=topics.indexOf(a),b=topics[i+1]
+ return `<div class="complete-bar">
+  <button class="secondary" data-act="finish" aria-pressed="${done.has(a.id)}">${label(done.has(a.id)?'circle-check':'circle',done.has(a.id)?'Completed':'Mark complete')}</button>
+  <a class="primary" data-next="${a.id}" href="#${b?.id||'home'}">${b?done.has(a.id)?'Next '+(b.lab?'lab':'lesson'):'Complete & continue':'Finish course'}</a>
+ </div>${b?`<p class="up-next">Up next · ${esc(b.title)}</p>`:''}`
+}
+const ref=([title,url,author])=>`<a class="reference" href="${esc(url)}" rel="noopener noreferrer" target="_blank">${icon('book-open',19)}<span><strong>${esc(title)}</strong><small>${esc(author)}</small></span>${icon('external-link',16)}</a>`
+const notebook=m=>`<a class="notebook" href="notebooks/gradient-${pad(m)}.ipynb" download title="Download all six lessons in module ${m} as a Jupyter notebook">${label('download','Module notebook',16)}</a>`
+function quiz(a){
+ const [question,options,correct,why]=a.quiz,pick=answers[a.id]
+ return `<h3>${label('circle-help','Knowledge check',20)}</h3><p>${inline(question)}</p>
+  ${options.map((o,j)=>`<button class="option ${pick===j?pick===correct?'good':'wrong':''}" aria-pressed="${pick===j}" data-option="${j}"><b>${'ABCD'[j]}</b><span>${inline(o)}</span></button>`).join('')}
+  ${pick==null?'':`<p class="feedback"><b>${pick===correct?'Correct.':'Try again.'}</b> ${pick===correct?inline(why):'Revisit the examples above and choose another answer.'}</p>`}`
+}
+function lesson(a){
+ const lab=modules[a.m-1].lab
+ return `${crumb(a)}<div class="study"><article>
+  ${heading('book-open',`Lesson ${a.m}.${a.n} · ${a.time} min`)}
+  <h1>${esc(a.title)}</h1><p class="intro">${inline(a.intro)}</p>
+  ${a.sections.map(([title,...rest])=>`<h2>${inline(title)}</h2>${paragraphs(rest)}`).join('')}
+  ${a.deep?`<details class="deep"><summary>Deep dive · ${inline(a.deep[0])}</summary>${paragraphs(a.deep.slice(1))}</details>`:''}
+  <h2>Worked examples</h2>
+  ${a.examples.map(([title,...rest])=>`<section class="worked"><h3>${inline(title)}</h3>${paragraphs(rest)}</section>`).join('')}
+  ${a.code?`<div class="code"><div>${label('terminal','Python 3',17)}${notebook(a.m)}<button data-act="copy">${label('copy','Copy',15)}</button></div><pre tabindex="0"><code>${esc(a.code)}</code></pre></div>`:''}
+  ${lab?.lesson===a.n?`<a class="lab-callout panel" href="#${lab.id}">${icon('flask-conical',22)}<span><small>Interactive lab</small><strong>${lab.title}</strong></span></a>`:''}
+  <section class="practice"><h3>${label('pencil','Try it yourself')}</h3><p>${inline(a.task)}</p><details><summary>Worked solution</summary><p>${inline(a.solution)}</p></details></section>
+  <section class="panel quiz" aria-live="polite">${quiz(a)}</section>
+  <h2>Sources & further reading</h2>${a.refs.map(ref).join('')}
+  <div id="completion">${complete(a)}</div>
+  </article>${side(a)}</div>`
+}
+function pageTitle(title,desc){
+ return `<div class="page-title"><h1>${title}</h1><p>${desc}</p></div>`
+}
+function labListing(){
+ return pageTitle('Interactive labs','Change the inputs, test a prediction, and inspect the result. Each lab runs in your browser.')+`<div class="lab-grid">${modules.filter(m=>m.lab).map(m=>`<a class="panel lab-card" href="#lab/${m.n}"><div>${moduleIcon(m)}<small>Module ${pad(m.n)}</small>${done.has(m.lab.id)?icon('circle-check'):''}</div><h2>${m.lab.title}</h2><p>${m.lab.desc}</p></a>`).join('')}</div>`
+}
+function bookmarks(){
+ const items=[...saved].reverse().map(find).filter(Boolean)
+ const withNotes=topics.filter(t=>notes[t.id]?.trim())
+ return pageTitle('Bookmarks','Your saved lessons, labs, and personal notes are stored in this browser.')+
+ (items.length?`<div class="panel rows">${items.map(a=>item(a)).join('')}</div>`:`<div class="panel empty">${icon('bookmark',31)}<h2>No bookmarks yet</h2><p>Use the bookmark icon beside a lesson or lab to save it here.</p><a class="primary" href="#home">Browse curriculum</a></div>`)+
+ (withNotes.length?`<h2 class="notes-title">My notes</h2>${withNotes.map(a=>`<a href="#${a.id}" class="panel note-card"><h3>${esc(a.title)}</h3><p>${esc(notes[a.id])}</p></a>`).join('')}`:'')
+}
+const courses=[
+ ['Introduction to Artificial Intelligence','https://inst.eecs.berkeley.edu/~cs188/textbook/','UC Berkeley · Agents, search and reasoning'],
+ ['Machine Learning Specialization','https://www.deeplearning.ai/specializations/machine-learning','DeepLearning.AI & Stanford Online · Learning algorithms'],
+ ['Machine Learning Crash Course','https://developers.google.com/machine-learning/crash-course/exercises','Google · Interactive exercises and evaluation'],
+ ['CS229 Machine Learning','https://cs229.stanford.edu/','Stanford · Statistical foundations'],
+ ['Practical Deep Learning for Coders','https://course.fast.ai/','fast.ai · Model building and deployment'],
+ ['Dive into Deep Learning','https://d2l.ai/','Zhang et al. · Mathematics and code'],
+ ['LLM Course','https://huggingface.co/learn/llm-course/chapter1/1','Hugging Face · Transformers and language models'],
+ ['Full Stack Deep Learning','https://fullstackdeeplearning.com/course/2022/','The Full Stack · Production systems']
+]
+function resourceBody(){
+ if(!resourceFilter)return `<h2>Course guides</h2><p>These courses and open books informed the curriculum. Select a module to explore its papers, chapters, and technical references.</p>${courses.map(ref).join('')}<h3>Run the examples</h3><p>Each module includes a downloadable Python notebook. Open it in Jupyter, run the cells in order, and edit the practice cells to try your own solution. Only the final neural network lesson needs PyTorch.</p>${ref(['Working with notebooks','https://jupyter-notebook.readthedocs.io/en/stable/notebook.html','Project Jupyter · Getting started'])}`
+ return `<h2>${modules[resourceFilter-1].name}</h2><p>Open the module notebook in Jupyter to run the six Python examples and work through the exercises.${resourceFilter===5?' Lesson 5.6 requires PyTorch.':''}</p>${notebook(resourceFilter)}`+modules[resourceFilter-1].lessons.map(a=>`<h3><a href="#${a.id}">${a.m}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
+}
+function resources(){
+ const titles=['Course guides',...modules.map(m=>m.name)]
+ return pageTitle('Resources','Explore the reading behind each lesson, from introductory textbooks to original research.')+
+ `<div class="resources"><div class="panel filters">${titles.map((title,i)=>`<button data-filter="${i}" aria-pressed="${resourceFilter===i}">${title}</button>`).join('')}</div>
+ <span class="selectbox mobile-filter"><select aria-label="Choose a module" id="mobile-select">${titles.map((title,i)=>`<option value="${i}" ${resourceFilter===i?'selected':''}>${title}</option>`).join('')}</select>${icon('chevron-down',18)}</span>
+ <section id="references">${resourceBody()}</section></div>`
+}
+function openSearch(){
+ search.innerHTML=`<div class="search-head">${icon('search',21)}<input placeholder="Search lessons, topics, and labs" aria-label="Search lessons, topics, and labs" type="search">${btn('close','x','Close search')}</div><div id="results"></div>`
+ search.showModal()
+ const input=$('#search input')
+ input.focus();input.oninput=()=>results(input.value.trim());results('')
+}
+function results(q){
+ const words=q.toLowerCase().split(/\s+/)
+ const score=a=>{
+  const name=a.title.toLowerCase(),description=(a.desc||a.intro).toLowerCase()
+  const index=(JSON.stringify(a)+' '+modules[a.m-1].name).toLowerCase()
+  if(!words.every(w=>index.includes(w)))return 0
+  return words.reduce((r,w)=>r+(name.includes(w)?10:description.includes(w)?3:1),0)
+ }
+ const list=q?topics.map(t=>[t,score(t)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(x=>x[0]):[topics[0],find('lab/5'),find('lesson/7/4'),find('lesson/9/4'),find('lesson/11/4')].filter(Boolean)
+ const count=list.length+(list.length===1?' result':' results')
+ $('#results').innerHTML=`<small>${q?count:'Suggested topics'}</small>${list.map(a=>`<a href="#${a.id}">${icon(a.lab?'flask-conical':'book-open')}<span>${esc(a.title)}<small>${a.lab?'Lab':'Lesson '+a.m+'.'+a.n} · ${modules[a.m-1].name}</small></span></a>`).join('')||'<p>Try a related concept or a shorter phrase.</p>'}`
+}
+function render(){
+ const hash=location.hash.slice(1),a=find(hash)
+ if(hash==='main'&&main.childElementCount){main.focus();return}
+ let anchor=hash.startsWith('module-')?Number(hash.slice(7)):0
+ if(!Number.isInteger(anchor)||anchor<1||anchor>12)anchor=0
+ if(anchor)opened.add(anchor)
+ view=a?hash:['labs','saved','resources'].includes(hash)?hash:'home'
+ if(a){opened.add(a.m);last=a.id;write('last',last)}
+ nav()
+ main.innerHTML=a?a.lab?labPage(a):lesson(a):view==='labs'?labListing():view==='resources'?resources():view==='saved'?bookmarks():home()
+ document.title=(main.querySelector('h1')?.textContent||'AI for Engineers')+' · Gradient'
+ if(view==='home')landscape()
+ if(a?.lab)initLab(a)
+ main.focus({preventScroll:true});window.scrollTo(0,0)
+ if(anchor>=1&&anchor<=12)$('#module-'+anchor)?.scrollIntoView()
+}
+function setDone(id,b){
+ b?done.add(id):done.delete(id);write('done',[...done])
+}
+async function copyCode(b){
+ const s=find(view)?.code
+ try{await navigator.clipboard.writeText(s)}
+ catch{
+ const tmp=document.createElement('textarea');tmp.value=s;document.body.append(tmp);tmp.select()
+ const copied=document.execCommand('copy');tmp.remove();if(!copied){notice('Select the code to copy it.');return}
+ }
+ b.innerHTML=label('check','Copied',15)
+ setTimeout(()=>b.innerHTML=label('copy','Copy',15),1800)
+}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('button,a')
+ if(search.open&&(el?.closest('#results')||e.target===search))search.close()
+ if(!el)return
+ const {act,mod,save,option,next,filter}=el.dataset
+ if(next)setDone(next,true)
+ if(el.getAttribute('href')===location.hash&&location.hash)render()
+ if(mod)toggleModule(+mod,!opened.has(+mod))
+ if(save){
+   if(saved.has(save))saved.delete(save);else saved.add(save)
+   write('saved',[...saved]);notice(saved.has(save)?'Bookmark added':'Bookmark removed')
+   if(view==='saved')main.innerHTML=bookmarks();else el.outerHTML=bookmark(find(save))
+ }
+ if(option!==undefined){
+   answers[view]=+option;write('answers',answers)
+   $('.quiz').innerHTML=quiz(find(view));$('[data-option="'+option+'"]').focus({preventScroll:true})
+ }
+ if(filter!==undefined){
+   resourceFilter=+filter
+   $('#mobile-select').value=filter
+   $$('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',b===el))
+   $('#references').innerHTML=resourceBody()
+ }
+ switch(act){
+ case 'theme':
+   document.documentElement.classList.toggle('dark')
+   try{localStorage.setItem('gradient-theme',dark()?'dark':'light')}catch{}
+   nav();landscape();break
+ case 'expand':{let expand=opened.size!==12;modules.forEach(m=>toggleModule(m.n,expand));break}
+ case 'menu':$('#navigation').classList.toggle('open');break
+ case 'search':openSearch();break
+ case 'close':search.close();break
+ case 'copy':copyCode(el);break
+ case 'finish':
+    setDone(view,!done.has(view));$('#completion').innerHTML=complete(find(view))
+    if($('.study-side'))$('.study-side').outerHTML=side(find(view))
+    notice(done.has(view)?'Progress saved':'Marked incomplete');break
+ }
+})
+document.addEventListener('input',e=>{
+ if(e.target.matches('.notes textarea')){notes[view]=e.target.value;write('notes',notes)}
+ if(e.target.matches('#mobile-select'))$('[data-filter="'+e.target.value+'"]').click()
+})
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!search.open)openSearch()}
+ if(e.key==='Escape')$('#navigation')?.classList.remove('open')
+ if(!search.open)return
+ if(e.key==='Enter'&&e.target.matches('input'))$('#results a')?.click()
+ if(['ArrowDown','ArrowUp'].includes(e.key)){
+   e.preventDefault();const list=[$('#search input'),...$$('#results a')],i=list.indexOf(document.activeElement)
+   list[Math.max(0,Math.min(list.length-1,i+(e.key==='ArrowDown'?1:-1)))].focus()
+ }
+})
+window.addEventListener('hashchange',render)
+render()

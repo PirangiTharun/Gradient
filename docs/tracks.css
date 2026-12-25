@@ -61,3 +61,13 @@
 .project-steps label{font-size:.95rem}.project-steps h2{font-size:1.18rem}
 .crumb{gap:6px}.guide .primary{font-size:.85rem;padding:12px}
 }
+.extensions{margin-top:38px}
+.curriculum-tools{display:flex;align-items:center;gap:12px}
+.curriculum-tools a{color:var(--blue);font-size:.875rem;font-weight:550;white-space:nowrap}
+.curriculum-tools a:hover{text-decoration:underline}
+@media(max-width:580px){.curriculum-tools{gap:4px}.curriculum-tools a span{display:none}.curriculum-tools a,.curriculum-tools button{font-size:.8rem}}
+@media(max-width:365px){.curriculum-tools button svg{display:none}.section-head h2{font-size:1.2rem}}
+.track-link small{color:var(--muted)}
+.guide .row-title,.diagram li,.diagram li span{min-width:0;overflow-wrap:anywhere}
+.guide .diagram{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:380px){.progress h3{max-width:84px}.progress{padding-inline:11px}.stats{font-size:.76rem}.facts{column-gap:10px}}

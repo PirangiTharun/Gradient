@@ -25,19 +25,21 @@ const context = vm.createContext({
 context.window = context
 const run = code => vm.runInContext(code, context)
 for (const [,src] of read('index.html').matchAll(/<script defer src="([^"]+)"/g)) {
-  vm.runInContext(read(src),context,{filename:src})
+  vm.runInContext(read(src.split('?')[0]),context,{filename:src})
 }
 // The independent lab test covers interactive updates. Here test routing and markup.
 run('landscape = () => {}; initLab = () => {}')
 const topics = run('topics')
 const ids = new Set(topics.map(t=>t.id))
 assert.equal(ids.size, topics.length)
-assert.equal(run('modules.length'), 28)
+const moduleCount=run('modules.length')
+assert.equal(moduleCount,34)
+assert.equal(topics.length,193)
 const guides = topics.filter(t=>t.guide)
 const projects = topics.filter(t=>t.build)
-assert.equal(guides.length,70)
+assert.equal(guides.length,96)
 assert.equal(guides.length,Object.keys(context.guides).length)
-assert.equal(projects.length,7)
+assert.equal(projects.length,10)
 assert.equal(projects.length,Object.keys(context.projects).length)
 const refs = []
 for(const t of [...guides,...projects]) {
@@ -61,7 +63,7 @@ for(const t of [...guides,...projects]) {
   for (const [title,url,author] of t.refs) assert.ok(title && author && new URL(url).protocol==='https:',t.id)
 }
 const routes=['learn','use','build','home','projects','labs','saved','resources',...ids]
-const anchors=Array.from({length:28},(_,i)=>'module-'+(i+1))
+const anchors=Array.from({length:moduleCount},(_,i)=>'module-'+(i+1))
 const paths=new Set([...routes,...anchors])
 for(const id of paths) {
   context.location.hash = '#'+id
@@ -73,8 +75,27 @@ for(const id of paths) {
   if(ids.has(id))assert.equal(run('view'),id)
   if(['use','build','learn'].includes(id)) assert.equal(run('track'),id)
 }
-for(let i=0;i<=28;i++) assert.ok(run('resourceFilter='+i+';resourceBody()').includes('class="reference"'))
-for(const query of ['n8n','mcp','langgraph','kubernetes','ollama']) {
+for(let i=0;i<=moduleCount;i++) assert.ok(run('resourceFilter='+i+';resourceBody()').includes('class="reference"'))
+for(const [source,guide] of Object.entries(run('furtherStudy'))){
+  assert.ok(ids.has(source) && ids.has('guide/'+guide),source+' to '+guide)
+}
+const labs=topics.filter(t=>t.lab)
+assert.equal(labs.length,15)
+let extensionScenarios=0
+for (const lab of labs.filter(t=>t.m>28)) {
+  const values=lab.controls.map(([,min,max,step])=>Array.isArray(min)?min.map((_,i)=>i):Array.from({length:1+(max-min)/step},(_,i)=>min+i*step))
+  for (const a of values[0]) for (const b of values[1]) for (const c of values[2]){
+    const [svg,results]=lab.run([a,b,c])
+    assert.ok(svg && !/NaN|Infinity|undefined/.test(svg+JSON.stringify(results)),lab.title)
+    assert.equal(results.length,3)
+    extensionScenarios++
+  }
+}
+assert.equal(run('extraLabs.L2.run([4,1,1])[1][2][1]'),48)
+assert.equal(run('extraLabs.U2.run([4096,512,0])[1][2][1]'),98)
+assert.equal(run('extraLabs.B1.run([50,60,2])[1][0][1]'),'Runbook')
+assert.equal(run('extraLabs.B1.run([50,60,1])[1][0][1]'),'Tie')
+for(const query of ['n8n','mcp','langgraph','kubernetes','ollama','moe','numpy','context','hybrid','onnx','bedrock']) {
   run('results('+JSON.stringify(query)+')')
   assert.ok(stub('#results').innerHTML.includes('href="#guide/'+query+'"'),query)
 }
@@ -93,6 +114,6 @@ assert.equal(triage(rows.filter(x=>x.json.pass)).status,'green')
 rows[2].json.run='demo-2'
 assert.equal(triage(rows).unique,2)
 assert.throws(()=>triage([{json:{}}]))
-console.log({routes:paths.size,topics:ids.size,guides:guides.length,
+console.log({routes:paths.size,topics:ids.size,guides:guides.length,extensionScenarios,
   examples:guides.flatMap(t=>t.examples).length,projects:projects.length,
   references:refs.length,uniqueURLs:new Set(refs.map(t=>t[1])).size,n8n:'passed'})

@@ -24,17 +24,20 @@ const pathways = [
 ]
 function registerTracks(modules){
  for(const m of modules)m.track='learn'
- for(const [name,icon,keys,key] of pathways){
-   const n=modules.length+1,track=n<tracks.build.start?'use':'build'
+ const core=pathways.map((entry,index)=>[index+13<tracks.build.start?'use':'build',null,...entry])
+ for(const [track,code,name,icon,keys,key] of [...core,...extensions]){
+   const n=modules.length+1
    const lessons=keys.split(' ').map(slug=>{
      const entry=window.guides[slug]
      if(!entry)throw Error('Missing guide '+slug)
      return {...entry,guide:true,id:'guide/'+slug,slug}
    })
    const build=key?{...window.projects[key],build:true,slug:key,id:'project/'+key,m:n}:null
-   modules.push({n,name,icon,track,lessons,build})
+   modules.push({n,name,icon,track,lessons,build,code,lab:extraLabs[code]})
  }
 }
+const moduleCode=m=>modules[m-1].code||m
+const moduleLabel=m=>m.code?'Extension '+m.code:'Module '+pad(m.n)
 const kind=a=>a.lab?'Lab':a.build?'Project':a.guide?'Guide':'Lesson'
 const topicIcon=a=>a.lab?'flask-conical':a.build?'square-code':a.guide?'book-open-text':'book-open'
 const currentTrack=a=>modules[a.m-1].track
@@ -72,7 +75,7 @@ function checklist(p,a){
 function guidePage(a){
  const build=modules[a.m-1].build
  return `${crumb(a)}<div class="study"><article class="guide">
-  ${heading('book-open-text',`Guide ${a.m}.${a.n} · ${a.time} min`)}
+  ${heading('book-open-text',`Guide ${moduleCode(a.m)}.${a.n} · ${a.time} min`)}
   <h1>${esc(a.title)}</h1><p class="intro">${inline(a.intro)}</p>
   ${diagram(a.flow)}
   <h2>How it works</h2>${paragraphs(a.mechanics)}
@@ -83,13 +86,14 @@ function guidePage(a){
   <h2>Engineering decisions</h2>
   ${[['When to choose it',a.compare],['Costs and limits',a.cost],['Troubleshooting',a.pitfall]].map(([title,t])=>`<section class="decision"><h3>${title}</h3><p>${inline(t)}</p></section>`).join('')}
   <section class="panel quiz" aria-live="polite">${quiz(a)}</section>
+  ${exploreNext(a)}
   ${build?`<a class="lab-callout panel" href="#${build.id}">${icon('square-code',22)}<span><small>Guided project</small><strong>${esc(build.title)}</strong></span></a>`:''}
-  <h2>Official sources</h2>${a.refs.map(ref).join('')}
+  <h2>Sources and further reading</h2>${a.refs.map(ref).join('')}
   <div id="completion">${complete(a)}</div>
  </article>${side(a)}</div>`
 }
 function projectListing(){
- const list=topics.filter(a=>a.build||a.m===12&&a.n>=5)
+ const list=Object.keys(tracks).flatMap(key=>topics.filter(a=>currentTrack(a)===key&&(a.build||a.m===12&&a.n>=5)))
  return pageTitle('Hands-on projects','Choose a project to practice across tools. Each guided build includes a starter file, milestones, and tests. The two research capstones include notebooks.')+
  `<div class="lab-grid">${list.map(a=>`<a class="panel lab-card" href="#${a.id}"><div>${moduleIcon(modules[a.m-1])}<small>${tracks[currentTrack(a)].name} · ${a.time} min</small>${done.has(a.id)?icon('circle-check'):''}</div><h2>${esc(a.title.replace('Capstone project · ',''))}</h2><p>${esc(a.subtitle||a.intro)}</p></a>`).join('')}</div>`
 }

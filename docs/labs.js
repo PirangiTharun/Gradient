@@ -238,7 +238,7 @@ window.labs=[
 ]
 function labPage(a){
  const source=modules[a.m-1].lessons[a.lesson-1]
- return `${crumb(a)}<section class="lab-page">${heading('flask-conical','Interactive lab · Module '+pad(a.m))}
+ return `${crumb(a)}<section class="lab-page">${heading('flask-conical','Interactive lab · '+moduleLabel(modules[a.m-1]))}
   <h1>${a.title}</h1><p class="intro">${a.desc}</p>
   <div class="panel experiment"><div class="plot"><svg id="chart" viewBox="0 0 540 316" role="img" aria-label="${a.title}"></svg><div class="readout" aria-live="polite"></div></div>
    <div class="controls"><h3>${label('sliders-horizontal','Parameters')}<button id="reset" type="button">${label('rotate-ccw','Reset',15)}</button></h3>

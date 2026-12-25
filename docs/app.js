@@ -78,29 +78,30 @@ function item(a,short=false){
  const completed=done.has(a.id)
  return `<div class="item ${a.lab?'lab-row':''} ${completed?'finished':''}"><a href="#${a.id}">
    <span class="status">${completed?icon('circle-check',20):a.lab||a.build?icon(topicIcon(a),19):'<i></i>'}</span>
-   ${a.lab||a.build?`<span class="lab-label">${kind(a)}</span>`:`<span class="number">${a.m}.${a.n}</span>`}
+   ${a.lab||a.build?`<span class="lab-label">${kind(a)}</span>`:`<span class="number">${moduleCode(a.m)}.${a.n}</span>`}
    <span class="row-title">${esc(a.title)}${a.guide&&!short?`<small>${esc(a.subtitle)}</small>`:''}</span>
    ${short?'':`<span class="time">${a.time} min</span>`}
    </a>${short?'':bookmark(a)}</div>`
 }
 const moduleIcon=m=>`<span class="module-icon tone${(m.n-1)%6}">${icon(m.icon,24)}</span>`
-const moduleName=m=>`<span><span class="overline">Module ${pad(m.n)}</span><strong>${m.name}</strong></span>`
+const moduleName=m=>`<span><span class="overline">${moduleLabel(m)}</span><strong>${m.name}</strong></span>`
 function mod(m){
   const isOpen=opened.has(m.n)
   const num=m.lessons.filter(a=>done.has(a.id)).length
   return `<section class="panel mod" id="module-${m.n}">
     <h3><button data-mod="${m.n}" aria-expanded="${isOpen}" aria-controls="list-${m.n}">${moduleIcon(m)}${moduleName(m)}
-      <span class="submeta">${num?num+' / ':''}${m.lessons.length} ${m.track==='learn'?'lessons':'guides'}${m.lab?'<span>•</span>1 lab':m.build?'<span>•</span>1 project':''}</span>${icon('chevron-down',19)}</button></h3>
+      <span class="submeta">${num?num+' / ':''}${m.lessons.length} ${m.lessons[0].guide?'guides':'lessons'}${m.lab?'<span>•</span>1 lab':m.build?'<span>•</span>1 project':''}</span>${icon('chevron-down',19)}</button></h3>
     <div class="rows" id="list-${m.n}" ${isOpen?'':'hidden'}>${m.lessons.map(a=>item(a)).join('')}${m.lab?item(m.lab):m.build?item(m.build):''}</div></section>`
 }
 function progress(){
-  const all=trackTopics(),units=all.filter(a=>!a.lab&&!a.build),practicals=all.filter(a=>a.lab||a.build)
+  const all=trackTopics(),units=all.filter(a=>!a.lab&&!a.build),labs=all.filter(a=>a.lab),projects=all.filter(a=>a.build)
   const count=list=>list.filter(a=>done.has(a.id)).length
   const pct=Math.round(count(all)/all.length*100)
+  const row=(arr,symbol,title)=>`<span>${icon(symbol,17)}<b>${count(arr)} / ${arr.length}</b> ${title}${arr.length===1?'':'s'}</span>`
   return `<section class="panel progress"><h3>${tracks[track].name} progress</h3><div class="meter">
     <div class="ring" style="--pct:${pct}%"><b>${pct}%</b></div>
-    <div class="stats"><span>${icon('book-open',17)}<b>${count(units)} / ${units.length}</b> ${track==='learn'?'lessons':'guides'}</span>
-    <span>${icon(track==='learn'?'flask-conical':'square-code',17)}<b>${count(practicals)} / ${practicals.length}</b> ${track==='learn'?'labs':'projects'}</span></div>
+    <div class="stats">${row(units,'book-open',track==='learn'?'topic':'guide')}
+    ${row(labs,'flask-conical','lab')}${row(projects,'square-code','project')}</div>
   </div></section>`
 }
 function nextTopic(){
@@ -117,14 +118,16 @@ function home(){
       ${heading('chart-no-axes-column-increasing',t.level)}
       <h1>${t.title}</h1>
       <p>${t.lead}</p>
-      <div class="facts"><span>${label('layers',trackModules().length+' modules',17)}</span><span>${label('book-open',list.filter(x=>!x.lab&&!x.build).length+(core?' lessons':' guides'),17)}</span><span>${label(core?'flask-conical':'square-code',list.filter(x=>x.lab||x.build).length+(core?' labs':' projects'),17)}</span></div>
+      <div class="facts">${[[list.filter(x=>!x.lab&&!x.build),'book-open',core?'topic':'guide'],[list.filter(x=>x.lab),'flask-conical','lab'],[list.filter(x=>x.build),'square-code','project']].map(([items,symbol,title])=>`<span>${label(symbol,items.length+' '+title+(items.length===1?'':'s'),17)}</span>`).join('')}</div>
       <a class="primary start" href="#${a.id}">${label('play',status,17)}</a>
     </div>
   </section>
   ${trackSwitch()}
   <div class="dashboard"><section class="syllabus">
-    <div class="section-head"><h2>Curriculum</h2><button data-act="expand">${expandText()}</button></div>
-    ${trackModules().map(mod).join('')}
+    <div class="section-head"><h2>Curriculum</h2><div class="curriculum-tools"><a href="#module-${trackModules().find(m=>m.code).n}">Advanced<span> topics</span></a><button data-act="expand">${expandText()}</button></div></div>
+    ${trackModules().filter(m=>!m.code).map(mod).join('')}
+    <div class="section-head extensions"><h2>Advanced topics</h2></div>
+    ${trackModules().filter(m=>m.code).map(mod).join('')}
   </section><aside class="sidebar">${progress()}${featured()}</aside></div>`
 }
 function expandText(){
@@ -144,7 +147,7 @@ function crumb(a){
 function side(a){
  const m=modules[a.m-1]
  return `<aside class="study-side"><div class="panel outline"><div class="outline-head">${moduleIcon(m)}${moduleName(m)}</div>
- ${topics.filter(t=>t.m===a.m).map(t=>`<a href="#${t.id}" class="${t===a?'selected':''}">${done.has(t.id)?icon('circle-check',16):t.lab||t.build?icon(topicIcon(t),16):`<span>${t.m}.${t.n}</span>`}${esc(t.title)}</a>`).join('')}</div>
+ ${topics.filter(t=>t.m===a.m).map(t=>`<a href="#${t.id}" class="${t===a?'selected':''}">${done.has(t.id)?icon('circle-check',16):t.lab||t.build?icon(topicIcon(t),16):`<span>${moduleCode(t.m)}.${t.n}</span>`}${esc(t.title)}</a>`).join('')}</div>
  <div class="panel notes"><h3>${label('notebook-text','My notes')}</h3><textarea aria-label="Personal notes for this topic" placeholder="Write a note…" rows="4">${esc(notes[a.id]||'')}</textarea><small>Saved in this browser</small></div></aside>`
 }
 function complete(a){
@@ -165,7 +168,7 @@ function quiz(a){
 function lesson(a){
  const lab=modules[a.m-1].lab
  return `${crumb(a)}<div class="study"><article>
-  ${heading('book-open',`Lesson ${a.m}.${a.n} · ${a.time} min`)}
+  ${heading('book-open',`Lesson ${moduleCode(a.m)}.${a.n} · ${a.time} min`)}
   <h1>${esc(a.title)}</h1><p class="intro">${inline(a.intro)}</p>
   ${a.sections.map(([title,...rest])=>`<h2>${inline(title)}</h2>${paragraphs(rest)}`).join('')}
   ${a.deep?`<details class="deep"><summary>Deep dive · ${inline(a.deep[0])}</summary>${paragraphs(a.deep.slice(1))}</details>`:''}
@@ -175,6 +178,7 @@ function lesson(a){
   ${lab?.lesson===a.n?`<a class="lab-callout panel" href="#${lab.id}">${icon('flask-conical',22)}<span><small>Interactive lab</small><strong>${lab.title}</strong></span></a>`:''}
   <section class="practice"><h3>${label('pencil','Try it yourself')}</h3><p>${inline(a.task)}</p><details><summary>Worked solution</summary><p>${inline(a.solution)}</p></details></section>
   <section class="panel quiz" aria-live="polite">${quiz(a)}</section>
+  ${exploreNext(a)}
   <h2>Sources & further reading</h2>${a.refs.map(ref).join('')}
   <div id="completion">${complete(a)}</div>
   </article>${side(a)}</div>`
@@ -183,7 +187,7 @@ function pageTitle(title,desc){
  return `<div class="page-title"><h1>${title}</h1><p>${desc}</p></div>`
 }
 function labListing(){
- return pageTitle('Interactive labs','Change the inputs, test a prediction, and inspect the result. Each lab runs in your browser.')+`<div class="lab-grid">${modules.filter(m=>m.lab).map(m=>`<a class="panel lab-card" href="#lab/${m.n}"><div>${moduleIcon(m)}<small>Module ${pad(m.n)}</small>${done.has(m.lab.id)?icon('circle-check'):''}</div><h2>${m.lab.title}</h2><p>${m.lab.desc}</p></a>`).join('')}</div>`
+ return pageTitle('Interactive labs','Change the inputs, test a prediction, and inspect the result. Each lab runs in your browser.')+`<div class="lab-grid">${modules.filter(m=>m.lab).map(m=>`<a class="panel lab-card" href="#lab/${m.n}"><div>${moduleIcon(m)}<small>${moduleLabel(m)}</small>${done.has(m.lab.id)?icon('circle-check'):''}</div><h2>${m.lab.title}</h2><p>${m.lab.desc}</p></a>`).join('')}</div>`
 }
 function bookmarks(){
  const items=[...saved].reverse().map(find).filter(Boolean)
@@ -200,21 +204,25 @@ const courses=[
  ['Practical Deep Learning for Coders','https://course.fast.ai/','fast.ai · Model building and deployment'],
  ['Dive into Deep Learning','https://d2l.ai/','Zhang et al. · Mathematics and code'],
  ['LLM Course','https://huggingface.co/learn/llm-course/chapter1/1','Hugging Face · Transformers and language models'],
+ ['Language Modeling from Scratch','https://cs336.stanford.edu/','Stanford CS336 · Modern language model training'],
+ ['Audio Course','https://huggingface.co/learn/audio-course/en/chapter1/introduction','Hugging Face · Audio and speech recognition'],
+ ['AI Agents Course','https://huggingface.co/learn/agents-course/en/unit0/introduction','Hugging Face · Tool use and agent evaluation'],
+ ['Applied machine learning','https://scikit-learn.org/stable/user_guide.html','scikit-learn · Preprocessing, model selection and calibration'],
  ['Full Stack Deep Learning','https://fullstackdeeplearning.com/course/2022/','The Full Stack · Production systems']
 ]
 function resourceBody(){
  if(resourceFilter>12){
    const m=modules[resourceFilter-1]
-   return `<h2>${esc(m.name)}</h2><p>${tracks[m.track].name} · Official documentation by guide</p>`+m.lessons.map(a=>`<h3><a href="#${a.id}">${a.m}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
+   return `<h2>${esc(m.name)}</h2><p>${tracks[m.track].name} · Sources by guide</p>`+m.lessons.map(a=>`<h3><a href="#${a.id}">${moduleCode(a.m)}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
  }
- if(!resourceFilter)return `<h2>Course guides</h2><p>These courses and open books informed the curriculum. Explore the original papers in Learn AI or select a module from Use AI and Build AI for tool documentation.</p>${courses.map(ref).join('')}<h3>Run the examples</h3><p>Each Learn AI module includes a downloadable Python notebook. Open it in Jupyter, run the cells in order, and edit the practice cells to try your own solution. Only the final neural network lesson needs PyTorch.</p>${ref(['Working with notebooks','https://jupyter-notebook.readthedocs.io/en/stable/notebook.html','Project Jupyter · Getting started'])}`
- return `<h2>${modules[resourceFilter-1].name}</h2><p>Open the module notebook in Jupyter to run the six Python examples and work through the exercises.${resourceFilter===5?' Lesson 5.6 requires PyTorch.':''}</p>${notebook(resourceFilter)}`+modules[resourceFilter-1].lessons.map(a=>`<h3><a href="#${a.id}">${a.m}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
+ if(!resourceFilter)return `<h2>Course guides</h2><p>These courses and open books informed the curriculum. Explore the original papers in Learn AI or select a module from Use AI and Build AI for tool documentation.</p>${courses.map(ref).join('')}<h3>Run the examples</h3><p>Each of the 12 core Learn AI modules includes a downloadable Python notebook. Open it in Jupyter, run the cells in order, and edit the practice cells to try your own solution. Only the final neural network lesson needs PyTorch.</p>${ref(['Working with notebooks','https://jupyter-notebook.readthedocs.io/en/stable/notebook.html','Project Jupyter · Getting started'])}`
+ return `<h2>${modules[resourceFilter-1].name}</h2><p>Open the module notebook in Jupyter to run the six Python examples and work through the exercises.${resourceFilter===5?' Lesson 5.6 requires PyTorch.':''}</p>${notebook(resourceFilter)}`+modules[resourceFilter-1].lessons.map(a=>`<h3><a href="#${a.id}">${moduleCode(a.m)}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
 }
 function resources(){
- const titles=['Course guides',...modules.map(m=>m.name)]
+ const ordered=[{n:0,name:'Course guides'},...Object.keys(tracks).flatMap(key=>modules.filter(m=>m.track===key))]
  return pageTitle('Resources','Explore the reading behind each lesson, from introductory textbooks to original research.')+
- `<div class="resources"><div class="panel filters">${titles.map((title,i)=>`${[1,13,18].includes(i)?`<b>${tracks[modules[i-1].track].name}</b>`:''}<button data-filter="${i}" aria-pressed="${resourceFilter===i}">${title}</button>`).join('')}</div>
- <span class="selectbox mobile-filter"><select aria-label="Choose a module" id="mobile-select">${titles.map((title,i)=>`<option value="${i}" ${resourceFilter===i?'selected':''}>${title}</option>`).join('')}</select>${icon('chevron-down',18)}</span>
+ `<div class="resources"><div class="panel filters">${ordered.map(({name:title,n:i})=>`${[1,13,18].includes(i)?`<b>${tracks[modules[i-1].track].name}</b>`:''}<button data-filter="${i}" aria-pressed="${resourceFilter===i}">${title}</button>`).join('')}</div>
+ <span class="selectbox mobile-filter"><select aria-label="Choose a module" id="mobile-select">${ordered.map(({name:title,n:i})=>`<option value="${i}" ${resourceFilter===i?'selected':''}>${title}</option>`).join('')}</select>${icon('chevron-down',18)}</span>
  <section id="references">${resourceBody()}</section></div>`
 }
 function openSearch(){

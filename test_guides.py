@@ -46,7 +46,9 @@ def run(file):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    for key in ("inference", "cost", "fastapi"):
+    for key in ("inference", "cost", "fastapi", "forecast", "anomaly", "calibration",
+                "interpretability", "moe", "distillation", "multimodal", "reasoning",
+                "numpy", "pandas", "sklearn", "context", "function-calling", "hybrid"):
         for idx, example in enumerate(guides[key]["examples"]):
             script = Path(tmp) / ("check.py" if idx else "app.py")
             script.write_text(example["code"], encoding="utf-8")

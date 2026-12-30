@@ -34,7 +34,12 @@ const ids = new Set(topics.map(t=>t.id))
 assert.equal(ids.size, topics.length)
 const moduleCount=run('modules.length')
 assert.equal(moduleCount,34)
-assert.equal(topics.length,193)
+assert.equal(topics.length,194)
+const definitions=run('keyDefinitions')
+assert.deepEqual(Object.keys(definitions).sort(),[...ids].sort())
+const audit=topics.find(t=>t.id==='lesson/9/7').audit
+assert.deepEqual(Array.from(audit.claims,x=>x[1]),[0,1,2,0])
+assert.ok(audit.source && audit.response && audit.revision)
 const guides = topics.filter(t=>t.guide)
 const projects = topics.filter(t=>t.build)
 assert.equal(guides.length,96)
@@ -73,9 +78,54 @@ for(const id of paths) {
   assert.ok(!/<svg aria-hidden="true"[^>]*><\/svg>/.test(html),'missing icon on '+id)
   for (const [,href] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(paths.has(href),id+' links to '+href)
   if(ids.has(id))assert.equal(run('view'),id)
+  if(ids.has(id)){
+    const topic=topics.find(t=>t.id===id)
+    assert.ok(html.includes('class="lesson-definitions"') && html.includes('>Key definitions</h2>'),id)
+    assert.equal(new Set(definitions[id].map(([name])=>name)).size,2,id)
+    for(const [name,body] of definitions[id]){
+      assert.ok(name.trim() && body.length>=40,id+' '+name)
+      assert.ok(html.includes('<dt>'+run('esc')(name)+'</dt><dd>'+run('inline')(body)+'</dd>'),id)
+    }
+    if(topic.audit)assert.equal(html.split('data-claim="').length-1,12)
+    assert.ok(html.includes('class="study-help"') && html.includes('class="study-sources"'),id)
+    assert.ok(!html.includes('target="_blank"'),id+' should not open another tab')
+    if(topic.lab){
+      assert.ok(html.includes('Load run A') && html.includes('Load run B'),id)
+      for(const settings of run('labPairs')[topic.m].slice(0,2)){
+        assert.equal(settings.length,topic.controls.length)
+        settings.forEach((x,i)=>{
+          const [,lo,hi,step]=topic.controls[i]
+          if(Array.isArray(lo))assert.ok(Number.isInteger(x)&&lo[x]!=null,id)
+          else assert.ok(x>=lo && x<=hi && Math.abs(Math.round((x-lo)/step)-(x-lo)/step)<1e-6,id)
+        })
+        const [,values]=topic.run(settings)
+        assert.ok(!/NaN|undefined|Infinity/.test(JSON.stringify(values)),id)
+      }
+    }else{
+      assert.equal(html.split('id="study-code"').length,2,id)
+      assert.ok(html.includes('data-study="run"') && html.includes(topic.build?'Compare your implementation':'Check your reasoning'),id)
+    }
+  }
   if(['use','build','learn'].includes(id)) assert.equal(run('track'),id)
 }
 for(let i=0;i<=moduleCount;i++) assert.ok(run('resourceFilter='+i+';resourceBody()').includes('class="reference"'))
+assert.equal(run('Object.keys(moduleStudy).length'),moduleCount)
+run('results("hallucinations")')
+assert.ok(stub('#results').innerHTML.includes('href="#lesson/9/7"'))
+assert.equal(run('trainDesk(1).weights.get("build")'),.1875)
+const stage=run('trainDesk(40)')
+for(const [s,intended] of [['build failed','build support'],['refund invoice','billing'],['printer offline','manual review']]){
+  const {matched,prob}=stage.inspect(s)
+  assert.equal(run('deskRoute')(prob,matched),intended)
+}
+const workflow=run('deskWorkflow')
+assert.match(workflow(43,true,true).at(-1)[1],/4 failed rows\. 1 review draft\./)
+assert.match(workflow(43,false,true).at(-1)[1],/permission missing/)
+assert.match(workflow(99,true,false).at(-1)[1],/No matching fixture/)
+const searchManual=run('deskSearch')
+assert.match(searchManual('how many retries for a failed build','all',2)[2][1],/one retry/)
+assert.match(searchManual('how many retries for a failed build','v2',2)[2][1],/three retries/)
+assert.match(searchManual('invoice price','v2',2)[2][1],/cannot answer/)
 for(const [source,guide] of Object.entries(run('furtherStudy'))){
   assert.ok(ids.has(source) && ids.has('guide/'+guide),source+' to '+guide)
 }

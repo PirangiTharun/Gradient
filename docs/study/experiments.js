@@ -1,0 +1,27 @@
+// A controlled pair of settings per lab. Measurements come from the lab itself.
+const labPairs={
+  1:[[1,1],[2,1],"Double the time per job. What happens to the two error measures?","The slope of two fits every training point. The final test job actually takes 14 seconds, one more than the line predicts. The two test errors average to half a second."],
+  2:[[.15,4,7],[1.1,4,7],"Increase the step size while keeping four updates. Does every step improve loss?","For this quadratic, each update multiplies the distance from the optimum by 1−2 times the learning rate. At 1.1 this factor is −1.2. The weight crosses the optimum and moves farther away."],
+  3:[[.2,4],[.6,4],"Which threshold costs less when missing an incident costs four reviews?","At 0.2 four false positives cost four. At 0.6 one miss and one false positive cost five. Change the miss cost to one and compare again to reverse the decision."],
+  4:[[1,1,.2],[15,1,.2],"Compare a single vote with the votes of fifteen neighbors.","One nearby mislabeled point can control the first result. Fifteen votes smooth local noise, but a wider neighborhood can also cross a class boundary. Move the query slightly to test stability."],
+  5:[[0,5,300],[1,5,300],"Can more training substitute for a hidden layer on these four quadrants?","A linear score changes sign across a single straight line. Opposite corners share a class, so no line separates all four. Hidden units can combine several boundaries. The displayed accuracy is on this example, not an estimate on unseen points."],
+  6:[[0,3,3],[0,2,3],"Move a vertical edge filter from the center toward the left border.","The center has equal brightness on both sides, so −1 and +1 cancel. At the left edge the right-hand column is brighter. Move to the opposite edge to reverse the sign without changing the filter."],
+  7:[[0,0,4],[0,4,4],"Keep every position visible and increase the second query coordinate.","With identical scores, softmax assigns one quarter to every visible token. The second coordinate increases the score for moves. The weighted value changes while the weights still sum to one. A tied maximum may be displayed as the first token."],
+  8:[[.3,1,42],[1.8,1,42],"Keep the random seed and top-p fixed. Does increasing temperature always change the selected word?","Higher temperature flattens this distribution and increases uncertainty. A fixed draw can still select the same token. Compare entropy and then try several seeds instead of inferring the distribution from one word."],
+  9:[[2,.25,2],[2,.5,2],"Keep two slots open and raise the minimum score for clear cache.","The expiry passage matches one word and scores about 0.316. The reset instruction matches both and scores about 0.707. A cutoff of 0.5 keeps only the latter. Try billing policy next to see an abstention."],
+  10:[[0,120,8],[.1,120,8],"Compare greedy decisions with ten percent random exploration.","The agent learns only about actions it tries. Random attempts can discover a better option or spend rounds on worse ones. Compare best-arm share and expected reward lost, then repeat with another seed before claiming a winner."],
+  11:[[1,8192,8,1],[1,16384,8,1],"Double the number of tokens while keeping weight precision and batch size fixed.","Only the cache term doubles. Weights are shared across requests. Halving the batch while doubling the length restores the original cache volume in this model."],
+  12:[[30,5,9],[300,5,9],"Increase the number of paired cases tenfold. Compare interval width and the observed lift.","The observed sample changes as well as its size. With independent pairs the standard error typically shrinks with the square root of the count. More cases narrow uncertainty but cannot repair a biased sampling process."],
+  30:[[4,1,1],[4,2,1],"Give each token a second expert. Does that remove the traffic bottleneck?","Count assignments rather than tokens. Each token now requests two slots. Capacity is calculated from total demand, so compare the displayed slots as well as overflow. A popular expert can remain full while another has room."],
+  32:[[4096,512,0],[4096,512,1],"Which order preserves both the contract and the failure?","Priority order reserves room for both required records. Largest-first can fill the window with a long log. Unused space can be smaller than the next indivisible record. Inspect required items before optimizing for a full window."],
+  33:[[50,60,2],[50,60,1],"Hold the weights equal and shorten each ranked list.","At depth two a shared result collects evidence from both lists. At depth one the two first-place items receive identical contributions. The gap is zero. Increasing keyword weight deliberately breaks the tie."]
+}
+function guidedLab(a){
+  const [first,second,question,explain]=labPairs[a.m]
+  const name=v=>a.controls.map(([key,choices],i)=>key+' '+(Array.isArray(choices)?choices[v[i]]:v[i])).join(', ')
+  return `<section class="study-lab"><h2>Compare two runs</h2><p>${esc(question)}</p>
+  <div class="study-presets">${[first,second].map((v,i)=>`<button type="button" data-preset="${i}"><strong>Load run ${i?'B':'A'}</strong><span>${esc(name(v))}</span></button>`).join('')}</div>
+  <details class="study-answer"><summary>Compare measurements and explanation</summary>
+  ${[first,second].map((v,i)=>`<p><b>Run ${i?'B':'A'}</b> ${a.run(v)[1].map(([label,value])=>esc(label+' '+value)).join(' · ')}</p>`).join('')}
+  <p>${esc(explain)}</p></details></section>`
+}

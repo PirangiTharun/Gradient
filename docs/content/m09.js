@@ -229,5 +229,72 @@ print((wins - losses) / len(pairs))  # 0.05`,
       ["Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena", "https://arxiv.org/abs/2306.05685", "Zheng et al. · 2023"],
       ["LLM01:2025 Prompt Injection", "https://genai.owasp.org/llmrisk/llm01-prompt-injection/", "OWASP GenAI Security Project"]
     ]
+  },
+  {
+    title: "Hallucinations in AI and how to check an answer",
+    intro: "A coding assistant suggests `client.retryFailed()`, explains its parameters and supplies a convincing example. You run the code and discover that your SDK has no such method. How did a fluent answer go wrong, and what could your application have checked before displaying it?",
+    sections: [
+      ["Why a plausible answer can be wrong",
+        "During language model training, a question and its partial answer form a prefix. The model learns to put probability on the token that followed similar text. Names such as `retryJob` and `listFailed` can make `retryFailed` look like a natural continuation. Nothing in that prediction step automatically inspects the methods installed on your machine.",
+        "Imagine a toy model assigns 0.6 probability to the continuation “three”, 0.3 to “one” and 0.1 to “zero” after “The retry limit is …”. Greedy decoding takes “three”. If your configuration says one, selecting the most likely continuation still gives the wrong answer. A token probability measures the model’s preference for text. To check the limit you need the configuration.",
+        "Scoring can reinforce guessing. Suppose four answers seem equally likely. A quiz that awards one point for a correct answer and zero for both mistakes and abstentions gives guessing an expected 0.25 points and abstaining zero. If a wrong answer costs one point, guessing now earns 0.25 − 0.75 = −0.50 on average. Choose evaluation incentives that reflect the cost of an error."],
+      ["Separate a false claim from a gap in the evidence",
+        "Ask two questions. Does the claim match reality for the version, user and date in question? Does the supplied evidence support the claim? The first tests **factuality**. The second tests **faithfulness**. A model could correctly guess an undocumented default and still fail a requirement to answer only from the manual.",
+        "Split a sentence into individually checkable claims. For each one, mark **supported** if the relevant evidence establishes it, **contradicted** if the evidence rules it out, or **unknown** if the evidence cannot settle it. An absent statement is rarely proof of the opposite. If two authoritative sources conflict and you cannot establish which applies, report the conflict."],
+      ["Locate where the failure began",
+        "Trace one request from the question to the selected sources to the answer. If the current policy is absent from the collection, update the data. If it exists but the search returns only an obsolete page, fix retrieval and version filtering. If the model sees the right page but changes its number, inspect the generation and verification steps.",
+        "A citation ID can exist even when the passage says something else. Check the exact passage, units, subject and conditions. Retrieval-augmented generation (RAG) can supply useful evidence, but the model may ignore it. Lowering temperature can repeat a wrong answer more consistently. Asking the same model twice can repeat the same mistake."],
+      ["Build a check before showing an answer",
+        "For a coding assistant, identify the installed dependency and version. Look up the requested operation in its exported interface. For a numeric policy, retrieve the authoritative record and compare typed values and units. If a tool reports a failure, keep that failure separate from a successful result with no matches.",
+        "For free text, keep the passage beside each claim. A reviewer can check whether the wording follows from the passage. A second model can flag doubtful pairs for review, but measure its errors against independently checked examples. Remove unsupported details, ask a clarifying question or explicitly say what is unknown.",
+        "Track how many requested facts receive an answer and how many answered facts are supported. With eight supported claims, one contradiction and one unknown, support among ten claims is 80%. Dropping both bad claims raises support to 100% while leaving two requests unanswered. Test answerable, ambiguous, conflicting and missing cases separately."]
+    ],
+    examples: [
+      ["A real citation attached to the wrong claim",
+        "Suppose an internal guide says “A failed build may be retried twice. The job times out after 90 seconds.” The assistant writes “Builds retry twice at 90-second intervals.” The count is supported. The interval is unknown because a timeout limits job duration. Even automatic retry is uncertain because the guide says “may”.",
+        "A better answer is “The guide permits two retries and sets a 90-second job timeout. It does not specify whether retries are automatic or how long they wait.”"],
+      ["An invented method that passes a superficial check",
+        "For a fictional SDK, the complete public interface of version 2 contains `getBuild(id)` and `retryBuild(id)`. The proposed `retryFailed()` is absent. Checking that the string is a valid identifier would accept it. Checking membership in the versioned interface rejects it.",
+        "Suggest `retryBuild(id)` only for a known build ID and explain that you found no bulk operation. Checking that a name exists still leaves its argument types, behavior and permission requirements to verify."],
+      ["An accurate summary of stale evidence",
+        "A version 1 guide allows five retries. A version 2 guide allows two. A user asks about version 2, but retrieval supplies only version 1. Repeating “five” matches the retrieved passage and fails the user’s task. Record a retrieval failure first. A response that clearly identifies the missing version would avoid misleading the user."]
+    ],
+    audit: {
+      source: "Release manual v3, section 4. Failed uploads allow two retries. Each attempt times out after 30 seconds. A successful upload returns a receipt ID. The retry delay is configurable.",
+      response: "You get two retries. Each attempt times out after 60 seconds. The default retry delay is five seconds. A successful upload returns a receipt ID.",
+      claims: [
+        ["Failed uploads allow two retries.",0,"The manual explicitly gives two retries. That allows the original attempt plus up to two further attempts."],
+        ["Each attempt times out after 60 seconds.",1,"The current manual states 30 seconds for the same operation and unit. The two values conflict."],
+        ["The default retry delay is five seconds.",2,"Configurable means the value can be changed. The passage gives no default. A five-second default is possible but unverified."],
+        ["A successful upload returns a receipt ID.",0,"The source directly specifies the return value for success. It says nothing about receipts after failure."]
+      ],
+      revision: "A failed upload allows two retries. Each attempt times out after 30 seconds. The retry delay is configurable, but the manual gives no default. A successful upload returns a receipt ID."
+    },
+    code: `# A trusted record and a draft, already split into fields.
+manual = {"retries": 2, "timeout_s": 30, "receipt": True}
+draft = {"retries": 2, "timeout_s": 60, "delay_s": 5, "receipt": True}
+
+def verdict(field, value):
+    if field not in manual:
+        return "unknown"
+    expected = manual[field]
+    if type(value) is type(expected) and value == expected:
+        return "supported"
+    return "contradicted"
+
+checked = {k: verdict(k, v) for k, v in draft.items()}
+for field, result in checked.items():
+    print(field, result)
+kept = {k: draft[k] for k in draft if checked[k] == "supported"}
+print("Supported", len(kept), "of", len(draft))
+print("Publishable fields", kept)`,
+    task: "Design a regression test for a support bot. Version A allows three retries and version B allows one. A caller asks about version B and the delay. Try supplying only A, both versions, and finally B with an explicit delay of zero seconds. Write the expected answer for each case and identify which failure would require changing retrieval.",
+    solution: "With A alone, the bot should state that it lacks the B policy. If B was indexed and authorized, investigate retrieval. With both sources, it should answer one retry, cite B and leave the delay unknown. With a documented zero, it should answer zero seconds. A truthiness check would mistake zero for a missing value, so test field presence explicitly. Record each case with its expected claims and source revision.",
+    quiz: ["A manual says an upload can be retried. The model says it can be retried three times. How should you grade the number?", ["Supported because the citation is real", "Unknown because the manual gives no count", "Contradicted because the manual does not mention three"], 1, "Permission to retry does not establish a count. A limit of three would be contradicted only by evidence that rules it out."],
+    refs: [
+      ["Why Language Models Hallucinate", "https://arxiv.org/abs/2509.04664", "Kalai et al. · 2025"],
+      ["FActScore · Fine-grained Atomic Evaluation of Factual Precision in Long Form Text Generation", "https://aclanthology.org/2023.emnlp-main.741/", "Min et al. · EMNLP 2023"],
+      ["A Survey on Hallucination in Large Language Models", "https://arxiv.org/abs/2311.05232", "Huang et al. · 2023"]
+    ]
   }
 ];

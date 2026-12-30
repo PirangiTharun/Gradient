@@ -244,9 +244,9 @@ function labPage(a){
    <div class="controls"><h3>${label('sliders-horizontal','Parameters')}<button id="reset" type="button">${label('rotate-ccw','Reset',15)}</button></h3>
    ${a.controls.map(([name,min,max,step,v],i)=>Array.isArray(min)?`<label>${name}<span class="selectbox"><select data-param="${i}">${min.map((t,j)=>`<option value="${j}" ${max===j?'selected':''}>${t}</option>`).join('')}</select>${icon('chevron-down',16)}</span></label>`:`<label>${name}<output>${v}</output><input aria-label="${name}" type="range" min="${min}" max="${max}" step="${step}" value="${v}" data-param="${i}"></label>`).join('')}
    </div></div><div id="extra"></div>
-   <div class="study"><article><section class="practice"><h3>${label('target','Your challenge')}</h3><p>${a.task}</p></section>
+   <div class="study"><article>${readingHelp(a)}${guidedLab(a)}<section class="practice"><h3>${label('target','Your challenge')}</h3><p>${a.task}</p></section>
    <h2>How it works</h2><p>${a.insight}</p>
-   <h2>Related lesson & sources</h2><div class="panel rows">${item(source)}</div>${source.refs.map(ref).join('')}
+   <h2>Related lesson</h2><div class="panel rows">${item(source)}</div>${studySources(source.refs)}
    <div id="completion">${complete(a)}</div></article>${side(a)}</div></section>`
 }
 function initLab(a){
@@ -259,6 +259,12 @@ function initLab(a){
   $('#extra').innerHTML=extra||''
  }
  fields.forEach(el=>el.oninput=update)
+ $$('[data-preset]').forEach(button=>button.onclick=()=>{
+  const values=labPairs[a.m][Number(button.dataset.preset)]
+  fields.forEach((el,i)=>el.value=values[i])
+  update()
+  $('.experiment').scrollIntoView({block:'start'})
+ })
  $('#reset').onclick=()=>{fields.forEach((el,i)=>el.value=a.controls[i].at(-1));update()}
  update()
 }

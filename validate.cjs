@@ -10,6 +10,7 @@ require('./docs/content/deeper.js')
 require('./docs/labs.js')
 const init=fs.readFileSync('docs/app.js','utf8').split('const $=')[0]
 const modules=vm.runInThisContext(init+'\nmodules')
+const definitions=vm.runInNewContext(fs.readFileSync('docs/study/definitions.js','utf8')+'\nkeyDefinitions')
 const md=source=>({source,metadata:{},cell_type:"markdown"})
 const py=source=>({source,metadata:{},cell_type:"code",execution_count:null,outputs:[]})
 const markdown=([head,...ps])=>['### '+head,...ps.map(p=>p.startsWith('=')?'    '+p.slice(1):p)].join('\n\n')
@@ -18,7 +19,7 @@ let citations=0,examples=0,deep=0,tests=0
 fs.mkdirSync('docs/notebooks',{recursive:true})
 for(const m of modules){
  const {n,lessons,name,lab}=m
- assert.equal(lessons.length,6)
+ assert.equal(lessons.length,n===9?7:6)
  const cells=[md(`# Gradient · ${pad(n)} · ${name}\n\nRun each example in Python 3.10 or newer. Use the empty practice cells for your own experiments and compare with the worked solutions at the end.${n===5?' The final example needs PyTorch (torch).':''}\n\n`+lessons.map((a,i)=>`${i+1}. ${a.title}`).join('\n'))]
  const answerKey=[]
  lessons.forEach((a,i)=>{
@@ -33,7 +34,13 @@ for(const m of modules){
    examples+=a.examples.length
    deep+=a.deep?1:0
    const cards=[...a.sections,...(a.deep?[['Deep dive · '+a.deep[0],...a.deep.slice(1)]]:[]),...a.examples]
-   cells.push(md(['## '+id+' · '+a.title,a.intro,...cards.map(markdown)].join('\n\n')))
+   const glossary=definitions['lesson/'+n+'/'+(i+1)].map(([name,meaning])=>'**'+name+'**  \n'+meaning)
+   cells.push(md(['## '+id+' · '+a.title,a.intro,'### Key definitions',...glossary,...cards.map(markdown)].join('\n\n')))
+   if(a.audit){
+     const {source,response,claims,revision}=a.audit
+     cells.push(md(['### Check the four claims',source,'**Assistant’s answer**  \n'+response,'Mark each claim as supported, contradicted or unknown.',...claims.map(([text],i)=>(i+1)+'. '+text)].join('\n\n')))
+     answerKey.push(['### Check the four claims',...claims.map(([,value,why],i)=>(i+1)+'. **'+['Supported','Contradicted','Unknown'][value]+'**  \n'+why),'**Revised answer**  \n'+revision].join('\n\n'))
+   }
    cells.push(py(a.code))
    cells.push(md('### Exercise\n\n'+a.task),py('# Write and test your answer here.'))
    cells.push(md('### Knowledge check\n\n'+q+'\n\n'+options.map((o,j)=>'- **'+'ABCD'[j]+'** '+o).join('\n')+'\n\n### References\n\n'+a.refs.map(([t,u,by])=>'- ['+t+']('+u+') · '+by).join('\n')))

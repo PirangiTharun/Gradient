@@ -78,23 +78,26 @@ function guidePage(a){
   ${heading('book-open-text',`Guide ${moduleCode(a.m)}.${a.n} · ${a.time} min`)}
   <h1>${esc(a.title)}</h1><p class="intro">${inline(a.intro)}</p>
   ${diagram(a.flow)}
+  ${readingHelp(a)}
   <h2>How it works</h2>${paragraphs(a.mechanics)}
+  ${practiceEditor(a)}
+  <details class="study-extra"><summary>Optional tool setup and ${a.examples.length} worked examples</summary>
   <h2>Set up your workspace</h2><ol class="setup">${a.setup.map(s=>`<li>${inline(s)}</li>`).join('')}</ol>
   <h2>Worked examples</h2>
   ${a.examples.map(ex=>`<section class="example"><h3>${inline(ex.title)}</h3><p>${inline(ex.body)}</p>${codePanel(ex.lang,ex.code)}<p class="expect">${icon('circle-check',19)}<span>${inline(ex.result)}</span></p></section>`).join('')}
-  ${checklist(a.project,a)}
+  ${checklist(a.project,a)}</details>
   <h2>Engineering decisions</h2>
   ${[['When to choose it',a.compare],['Costs and limits',a.cost],['Troubleshooting',a.pitfall]].map(([title,t])=>`<section class="decision"><h3>${title}</h3><p>${inline(t)}</p></section>`).join('')}
   <section class="panel quiz" aria-live="polite">${quiz(a)}</section>
   ${exploreNext(a)}
   ${build?`<a class="lab-callout panel" href="#${build.id}">${icon('square-code',22)}<span><small>Guided project</small><strong>${esc(build.title)}</strong></span></a>`:''}
-  <h2>Sources and further reading</h2>${a.refs.map(ref).join('')}
+  ${studySources(a.refs)}
   <div id="completion">${complete(a)}</div>
  </article>${side(a)}</div>`
 }
 function projectListing(){
  const list=Object.keys(tracks).flatMap(key=>topics.filter(a=>currentTrack(a)===key&&(a.build||a.m===12&&a.n>=5)))
- return pageTitle('Hands-on projects','Choose a project to practice across tools. Each guided build includes a starter file, milestones, and tests. The two research capstones include notebooks.')+
+ return pageTitle('Hands-on projects','Choose a project to practice across tools. Edit the starter and run checks directly in each guided project. The two research capstones include data and runnable examples. Downloads are optional.')+
  `<div class="lab-grid">${list.map(a=>`<a class="panel lab-card" href="#${a.id}"><div>${moduleIcon(modules[a.m-1])}<small>${tracks[currentTrack(a)].name} · ${a.time} min</small>${done.has(a.id)?icon('circle-check'):''}</div><h2>${esc(a.title.replace('Capstone project · ',''))}</h2><p>${esc(a.subtitle||a.intro)}</p></a>`).join('')}</div>`
 }
 function projectPage(a){
@@ -102,7 +105,11 @@ function projectPage(a){
  return `${crumb(a)}<div class="study"><article class="guide">
   ${heading('square-code',`Guided project · ${a.time} min`)}
   <h1>${esc(a.title)}</h1><p class="intro">${inline(a.intro)}</p>
-  ${diagram(a.flow)}<a class="primary" href="starters/${a.file}" download>${label('download','Download '+a.file,17)}</a>
+  ${diagram(a.flow)}${readingHelp(a)}
+  <p class="study-note">Start with a small working part of the project. The starter deliberately fails a check. Edit the code and run the tests until they all pass. The full integration is available below.</p>
+  ${practiceEditor(a)}
+  <details class="study-extra"><summary>Full project with downloadable starter and setup</summary>
+  <a class="primary" href="starters/${a.file}" download>${label('download','Download '+a.file,17)}</a>
   <h2>Before you start</h2>${paragraphs(a.setup)}
   <div class="panel rows">${related.map(t=>item(t)).join('')}</div>
   <h2>Run the starter</h2>${codePanel(a.lang,a.code)}
@@ -110,7 +117,7 @@ function projectPage(a){
   ${checklist(a.project,a)}
   <h2>Test your work</h2>${a.cases.map(([title,body])=>`<section class="worked"><h3>${esc(title)}</h3><p>${inline(body)}</p></section>`).join('')}
   <details class="deep"><summary>Compare with a reference approach</summary>${paragraphs(a.solution)}</details>
-  <h2>Official sources</h2>${(a.refs||[]).concat(related.map(t=>t.refs[0])).map(ref).join('')}
+  </details>${studySources((a.refs||[]).concat(related.map(t=>t.refs[0])))}
   <div id="completion">${complete(a)}</div></article>${side(a)}</div>`
 }
 document.addEventListener('change',e=>{

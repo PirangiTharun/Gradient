@@ -36,6 +36,7 @@ modules.forEach(m=>{
     const lines=a.code?.split('\n').length||0
     a.time=Math.ceil(JSON.stringify(a).split(/\s+/).length/155 + lines/3 + 2) + (a.m===12&&i>=4?45:0)
     if(a.guide)a.time=Math.ceil(JSON.stringify(a).split(/\s+/).length/120)+a.examples.length*4+10
+    a.time+=Math.ceil(exerciseFor(a).join(' ').split(/\s+/).length/150)+4
     topics.push(a)
   })
   if(m.build)topics.push(m.build)
@@ -128,7 +129,7 @@ function home(){
     ${trackModules().filter(m=>!m.code).map(mod).join('')}
     <div class="section-head extensions"><h2>Advanced topics</h2></div>
     ${trackModules().filter(m=>m.code).map(mod).join('')}
-  </section><aside class="sidebar">${progress()}${featured()}</aside></div>`
+  </section><aside class="sidebar">${progress()}${featured()}${deskIndex()}</aside></div>`
 }
 function expandText(){
  const all=trackModules().every(m=>opened.has(m.n))
@@ -157,29 +158,32 @@ function complete(a){
   <a class="primary" data-next="${a.id}" href="#${b?.id||track}">${b?done.has(a.id)?'Next '+kind(b).toLowerCase():'Complete & continue':'Finish track'}</a>
  </div>${b?`<p class="up-next">Up next · ${esc(b.title)}</p>`:''}`
 }
-const ref=([title,url,author])=>`<a class="reference" href="${esc(url)}" rel="noopener noreferrer" target="_blank">${icon('book-open',19)}<span><strong>${esc(title)}</strong><small>${esc(author)}</small></span>${icon('external-link',16)}</a>`
-const notebook=m=>`<a class="notebook" href="notebooks/gradient-${pad(m)}.ipynb" download title="Download all six lessons in module ${m} as a Jupyter notebook">${label('download','Module notebook',16)}</a>`
+const ref=([title,url,author])=>`<a class="reference" href="${esc(url)}" rel="noreferrer">${icon('book-open',19)}<span><strong>${esc(title)}</strong><small>${esc(author)}</small></span>${icon('external-link',16)}</a>`
+const notebook=m=>`<a class="notebook" href="notebooks/gradient-${pad(m)}.ipynb" download title="Download all lessons in module ${m} as a Jupyter notebook">${label('download','Module notebook',16)}</a>`
 function quiz(a){
  const [question,options,correct,why]=a.quiz,pick=answers[a.id]
  return `<h3>${label('circle-help','Knowledge check',20)}</h3><p>${inline(question)}</p>
   ${options.map((o,j)=>`<button class="option ${pick===j?pick===correct?'good':'wrong':''}" aria-pressed="${pick===j}" data-option="${j}"><b>${'ABCD'[j]}</b><span>${inline(o)}</span></button>`).join('')}
-  ${pick==null?'':`<p class="feedback"><b>${pick===correct?'Correct.':'Try again.'}</b> ${pick===correct?inline(why):'Revisit the examples above and choose another answer.'}</p>`}`
+  ${pick==null?'':`<p class="feedback"><b>${pick===correct?'Correct.':'Look at the deciding detail.'}</b> ${inline(why)}</p>${pick!==correct?`<details class="study-answer"><summary>Show the answer</summary><p>${inline(options[correct])}</p></details>`:''}`}`
 }
 function lesson(a){
  const lab=modules[a.m-1].lab
  return `${crumb(a)}<div class="study"><article>
   ${heading('book-open',`Lesson ${moduleCode(a.m)}.${a.n} · ${a.time} min`)}
   <h1>${esc(a.title)}</h1><p class="intro">${inline(a.intro)}</p>
+  ${readingHelp(a)}
   ${a.sections.map(([title,...rest])=>`<h2>${inline(title)}</h2>${paragraphs(rest)}`).join('')}
   ${a.deep?`<details class="deep"><summary>Deep dive · ${inline(a.deep[0])}</summary>${paragraphs(a.deep.slice(1))}</details>`:''}
   <h2>Worked examples</h2>
   ${a.examples.map(([title,...rest])=>`<section class="worked"><h3>${inline(title)}</h3>${paragraphs(rest)}</section>`).join('')}
-  ${a.code?`<div class="code"><div>${label('terminal','Python 3',17)}${notebook(a.m)}<button data-act="copy">${label('copy','Copy',15)}</button></div><pre tabindex="0"><code>${esc(a.code)}</code></pre></div>`:''}
+  ${claimExercise(a.audit)}
+  ${practiceEditor(a)}
+  ${exerciseFor(a)[4]?`<details class="study-extra"><summary>Optional implementation with PyTorch</summary>${codePanel('Python with PyTorch',a.code)}</details>`:''}
   ${lab?.lesson===a.n?`<a class="lab-callout panel" href="#${lab.id}">${icon('flask-conical',22)}<span><small>Interactive lab</small><strong>${lab.title}</strong></span></a>`:''}
   <section class="practice"><h3>${label('pencil','Try it yourself')}</h3><p>${inline(a.task)}</p><details><summary>Worked solution</summary><p>${inline(a.solution)}</p></details></section>
   <section class="panel quiz" aria-live="polite">${quiz(a)}</section>
   ${exploreNext(a)}
-  <h2>Sources & further reading</h2>${a.refs.map(ref).join('')}
+  ${studySources(a.refs)}
   <div id="completion">${complete(a)}</div>
   </article>${side(a)}</div>`
 }
@@ -215,8 +219,8 @@ function resourceBody(){
    const m=modules[resourceFilter-1]
    return `<h2>${esc(m.name)}</h2><p>${tracks[m.track].name} · Sources by guide</p>`+m.lessons.map(a=>`<h3><a href="#${a.id}">${moduleCode(a.m)}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
  }
- if(!resourceFilter)return `<h2>Course guides</h2><p>These courses and open books informed the curriculum. Explore the original papers in Learn AI or select a module from Use AI and Build AI for tool documentation.</p>${courses.map(ref).join('')}<h3>Run the examples</h3><p>Each of the 12 core Learn AI modules includes a downloadable Python notebook. Open it in Jupyter, run the cells in order, and edit the practice cells to try your own solution. Only the final neural network lesson needs PyTorch.</p>${ref(['Working with notebooks','https://jupyter-notebook.readthedocs.io/en/stable/notebook.html','Project Jupyter · Getting started'])}`
- return `<h2>${modules[resourceFilter-1].name}</h2><p>Open the module notebook in Jupyter to run the six Python examples and work through the exercises.${resourceFilter===5?' Lesson 5.6 requires PyTorch.':''}</p>${notebook(resourceFilter)}`+modules[resourceFilter-1].lessons.map(a=>`<h3><a href="#${a.id}">${moduleCode(a.m)}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
+ if(!resourceFilter)return `<h2>Course guides</h2><p>These courses and open books informed the curriculum. Explore the original papers in Learn AI or select a module from Use AI and Build AI for tool documentation.</p>${courses.map(ref).join('')}<h3>Run the examples</h3><p>Each lesson, tool guide and guided project has an editable Python exercise. Press Run in the topic to practice here. For optional local work, the 12 core modules also include Jupyter notebooks. Lesson 5.6 has a browser training loop and a separate PyTorch version.</p>${ref(['Working with notebooks','https://jupyter-notebook.readthedocs.io/en/stable/notebook.html','Project Jupyter · Getting started'])}`
+ return `<h2>${modules[resourceFilter-1].name}</h2><p>Run the exercises directly in each lesson. The module notebook is also available for local practice.${resourceFilter===5?' The notebook version of 5.6 requires PyTorch.':''}</p>${notebook(resourceFilter)}`+modules[resourceFilter-1].lessons.map(a=>`<h3><a href="#${a.id}">${moduleCode(a.m)}.${a.n} · ${esc(a.title)}</a></h3>${a.refs.map(ref).join('')}`).join('')
 }
 function resources(){
  const ordered=[{n:0,name:'Course guides'},...Object.keys(tracks).flatMap(key=>modules.filter(m=>m.track===key))]
@@ -235,7 +239,7 @@ function results(q){
  const words=q.toLowerCase().split(/\s+/)
  const score=a=>{
   const name=a.title.toLowerCase(),description=(a.subtitle||a.desc||a.intro).toLowerCase()
-  const index=(JSON.stringify(a)+' '+modules[a.m-1].name).toLowerCase()
+  const index=(JSON.stringify(a)+' '+modules[a.m-1].name+' '+(exerciseFor(a)||[]).join(' ')+' '+keyDefinitions[a.id].flat().join(' ')).toLowerCase()
   if(!words.every(w=>index.includes(w)))return 0
   return (a.slug===q.toLowerCase()?120:name.startsWith(q.toLowerCase())?80:0)+words.reduce((r,w)=>r+(name.includes(w)?10:description.includes(w)?3:1),0)
  }
@@ -244,6 +248,7 @@ function results(q){
  $('#results').innerHTML=`<small>${q?count:'Suggested topics'}</small>${list.map(a=>`<a href="#${a.id}">${icon(topicIcon(a))}<span>${esc(a.title)}<small>${tracks[currentTrack(a)].name+' · '+kind(a)} · ${modules[a.m-1].name}</small></span></a>`).join('')||'<p>Try a related concept or a shorter phrase.</p>'}`
 }
 function render(){
+ stopStudyRun('Stopped when you left the exercise.')
  const hash=location.hash.slice(1),a=find(hash)
  if(hash==='main'&&main.childElementCount){main.focus();return}
  let anchor=hash.startsWith('module-')?Number(hash.slice(7)):0
@@ -260,6 +265,7 @@ function render(){
  document.title=(main.querySelector('h1')?.textContent||'AI for Engineers')+' · Gradient'
  if(view==='home')landscape()
  if(a?.lab)initLab(a)
+ if(a){defineInPlace(main.querySelector('article'));initDesk(a)}
  main.focus({preventScroll:true});window.scrollTo(0,0)
  if(anchor>=1&&anchor<=modules.length)$('#module-'+anchor)?.scrollIntoView()
 }

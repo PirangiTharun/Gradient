@@ -21,5 +21,5 @@ for path in files:
                 assert "[0, 1, 1, 1]" in stdout.getvalue()
             tested += 1
     print(f"{path.name} passed")
-assert tested == 72
+assert tested == 73
 print(f"{tested} Python examples passed.")
